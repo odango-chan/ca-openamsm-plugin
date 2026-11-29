@@ -1,15 +1,16 @@
 # OpenAMSM Go Plugin — Deployment Adapter Design
 
-**Status:** module implementation IMPLEMENTED on `feature/issue-2-sr-009-openamsm-plugin`. Module AC evidence is recorded in [AC-009 evidence](evidence/AC-009-verification.md); production T0 classifier binding is `BLOCKED_EXTERNAL_INPUT`; Next Host integration and real E2E remain NOT_RUN.
+**Status:** module implementation IMPLEMENTED on `feature/issue-103-sr017-contract`. Module AC evidence is recorded in [AC-009 evidence](evidence/AC-009-verification.md); AC-017-02 target-repo contract evidence is in [AC-017-02 evidence](evidence/AC-017-02-verification.md) and is **candidate / NOT PASS**. Production T0 classifier binding is `BLOCKED_EXTERNAL_INPUT`; Next Host integration and real E2E remain NOT_RUN. SR-017 remains DRAFT.
 
-**Current central design comparison snapshot:** `ca-agent-next` `integration/issue-50-mainline-convergence` (PR #115, Draft, not merged to `main`), immutable revision `f8de225054895f53b30f73aa721bd1ca9290813e`, Base `b2ed5eb84114f9c2556a0cd06ed974887b1b70ad`.
+**Current Next design authority:** `ca-agent-next` `origin/main` `432008ce8ca992ce7246407617a2bcafad9930c1`; SR-017 v0.2.28 §11; F06 v0.3.18 §4.1/§4.2; Issue #103. This branch starts from target-repo PR #3 Head `4232b20da09d54d88711523e02994c185573a963`, which is an implementation reference, not design authority.
 
-- [Plugin Package / IPC v1alpha1](https://github.com/odango-chan/ca-agent-next/blob/f8de225054895f53b30f73aa721bd1ca9290813e/docs/%E8%A7%84%E8%8C%83/%E6%8F%92%E4%BB%B6%E5%8C%85%E4%B8%8E%E8%BF%9B%E7%A8%8B%E9%80%9A%E4%BF%A1%E5%8D%8F%E8%AE%AE%E8%A7%84%E8%8C%83.md)
-- [F05 Context / Artifact staging](https://github.com/odango-chan/ca-agent-next/blob/f8de225054895f53b30f73aa721bd1ca9290813e/docs/%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6/F05-Context%E4%B8%8EArtifact%E7%AE%A1%E7%90%86/Context%E4%B8%8EArtifact%E7%AE%A1%E7%90%86%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6.md)
-- [F06 OpenAMSM Event contract](https://github.com/odango-chan/ca-agent-next/blob/f8de225054895f53b30f73aa721bd1ca9290813e/docs/%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6/F06-%E4%B8%9A%E5%8A%A1%E6%8E%A5%E5%85%A5%E4%B8%8E%E9%9B%86%E6%88%90/%E4%B8%9A%E5%8A%A1%E6%8E%A5%E5%85%A5%E4%B8%8EOpenAMSM%E9%9B%86%E6%88%90%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6.md)
-- [SR-009 module requirements](https://github.com/odango-chan/ca-agent-next/blob/f8de225054895f53b30f73aa721bd1ca9290813e/docs/SR/SR-009-OpenAMSM%20SBI%20%E4%BA%8B%E4%BB%B6%E6%8F%92%E4%BB%B6%E4%B8%8E%E4%BA%8C%E8%BF%9B%E5%88%B6%E4%BA%A7%E7%89%A9%E4%BA%A4%E6%8E%A5.md)
+- [Plugin Package / IPC v1alpha1](https://github.com/odango-chan/ca-agent-next/blob/432008ce8ca992ce7246407617a2bcafad9930c1/docs/%E8%A7%84%E8%8C%83/%E6%8F%92%E4%BB%B6%E5%8C%85%E4%B8%8E%E8%BF%9B%E7%A8%8B%E9%80%9A%E4%BF%A1%E5%8D%8F%E8%AE%AE%E8%A7%84%E8%8C%83.md)
+- [F05 Context / Artifact staging](https://github.com/odango-chan/ca-agent-next/blob/432008ce8ca992ce7246407617a2bcafad9930c1/docs/%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6/F05-Context%E4%B8%8EArtifact%E7%AE%A1%E7%90%86/Context%E4%B8%8EArtifact%E7%AE%A1%E7%90%86%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6.md)
+- [F06 OpenAMSM Event contract v0.3.18](https://github.com/odango-chan/ca-agent-next/blob/432008ce8ca992ce7246407617a2bcafad9930c1/docs/%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6/F06-%E4%B8%9A%E5%8A%A1%E6%8E%A5%E5%85%A5%E4%B8%8E%E9%9B%86%E6%88%90/%E4%B8%9A%E5%8A%A1%E6%8E%A5%E5%85%A5%E4%B8%8EOpenAMSM%E9%9B%86%E6%88%90%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6.md)
+- [SR-017 §11 AC-017-02 closure](https://github.com/odango-chan/ca-agent-next/blob/432008ce8ca992ce7246407617a2bcafad9930c1/docs/SR/SR-017-%E4%B8%9A%E5%8A%A1%E6%8F%92%E4%BB%B6%E8%AE%BE%E8%AE%A1%E7%A7%BB%E4%BA%A4.md)
+- [Issue #103](https://github.com/odango-chan/ca-agent-next/issues/103)
 
-The Plugin Package / IPC v1alpha1 contract is already merged in Next. The F05 v0.4.13 / F06 v0.3.9 / SR-009 v0.2.15 snapshot above is a *later design comparison* (not an assertion that original tested Go code at 4a2edd3 consumed this newer Head). F06 §4.1 is the **frozen** Event/operation/discriminator/slot authority: the implementation generates its schemas and fixtures from it and does not re-open the mapping as a "pre-implementation check".
+The Plugin Package / IPC v1alpha1 contract is already merged in Next. F06 §4.1/§4.2 is the **frozen** Event/operation/discriminator/slot authority: the implementation generates its schemas and fixtures from it and does not re-open the mapping as a "pre-implementation check". The original AC-009 module evidence remains pinned to its own tested tree; the AC-017-02 contract work does not retroactively qualify that run for the newer design.
 
 This repository does not define another Plugin API, IPC version, Skill selector, Artifact service or Tool contract.
 
@@ -105,7 +106,7 @@ The Host Skill Resolver and CA-SL authoring contract are CA-SL **1.6.0 only**:
 - `eventId` identifies the normalized Event instance.
 - Host owns Run ID, deduplication, continuation association and `responseObligationId`. `ingress.ack` returns only `eventId`, disposition and safe diagnostics.
 - `responseObligationId` is received only transiently in `delivery.dispatch`; it is not stored on the waiter, persisted, forwarded, cached or returned.
-- `delivery.result` reports `delivered`, `failed` or `unknown`; an ambiguous delivery does not change the Owner's business outcome.
+- `delivery.result` reports `delivered`, `failed` or `unknown`; an ambiguous delivery does not change the Owner's business outcome. It echoes `deliveryId` and no other Host identity.
 - Host supplies Create 201 status, `Location` and body; the Plugin does not invent the resource URI or infer business commitment.
 
 ## 5. Host-owned N1/N2 Artifact Handoff
@@ -116,7 +117,7 @@ For outbound delivery, Host stages only authorized N1/N2 bytes for the exact res
 
 ### 5.1 OpenAMSM slot vocabulary
 
-The slot vocabulary follows F05 §10 plus the `n2Ext1.request` completion required by F06 §4.1 (P2-01):
+The slot vocabulary follows F05 §10 plus the `n2Ext1.request` completion fixed by F06 v0.3.18 §4.1/§4.2:
 
 | Slot | Direction | Meaning |
 |---|---|---|
@@ -130,9 +131,21 @@ The slot vocabulary follows F05 §10 plus the `n2Ext1.request` completion requir
 
 NAS media type: `application/vnd.3gpp.5gnas`. NGAP/N2 media type: `application/vnd.3gpp.ngap`.
 
-Establish carries the original `n1.request`; `n2.request` is declared only if the actual CreateSMContext request contains that part. Modify carries the original PDU Session Modification Request (0xC9). UE-requested Release carries the original PDU Session Release Request (0xD1). Release continuation may carry N1 Release Complete (0xD4) and N2 PDU Session Resource Release Response; Host must correlate both to the exact original Run, SUPI, PSI and session generation.
+Establish may carry `n1.request`, `n2.request` and `n2Ext1.request`, each only when the actual CreateSMContext JSON references that part; a Create with no binary reference is valid. Modify carries the original PDU Session Modification Request (0xC9), optionally with N2/N2 Ext1. UE-requested Release carries the original PDU Session Release Request (0xD1). Release continuation may carry N1 Release Complete (0xD4) and an N2 completion response; Host must correlate both to the exact original Run, SUPI, PSI and session generation.
 
 The continuation Ext1 slot has no frozen contract. The ingress fails closed with `N2_EXT1_CONTINUATION_UNSPECIFIED`; this sub-item is **NOT_RUN** and must not be silently dropped or merged into `n2SmInfo`.
+
+## 5.2 Normalized payload, Schema and fail-closed contract
+
+F06 v0.3.18 §4.2 fixes the machine-checkable shape. `plugin.yaml` declares the three Event types at the fixed paths; the three request/continuation schemas validate only the closed four-key payload `{operationId, smContextRef?, request, discriminator?}`; `request` stays an open object preserving the original OAS3 JSON, while wrapper, discriminator and Artifact descriptor are closed. Delivery's `sbi-response.schema.json` remains an open Host-supplied body: the Plugin invents no Location URI or business field.
+
+| Event type | Discriminator | Artifact slots |
+|---|---|---|
+| `nsmf.create-sm-context` | absent | optional `n1.request`, `n2.request`, `n2Ext1.request` selected by the actual JSON references; no binary is valid |
+| `nsmf.update-sm-context` | exactly one of `n1MessageType=0xC9`/`0xD1` | `n1.request`; optional `n2.request`, `n2Ext1.request` |
+| `nsmf.update-sm-context.continuation` | `n1MessageType=0xD4` and/or `n2SmInfoType` in the three completion responses | `n1.confirmation` and/or `n2.confirmation`; same-request N1+N2 is one Event |
+
+`testdata/fixtures/event-contract/v1/` contains the fixed F06 §4.2.6 matrix. Negative fixtures carry exactly one of the twelve F06 §4.2.7 labels; the label is a design acceptance category, not an IPC `error.code`. The Plugin additionally calls a defense-in-depth contract validator before staging/publication so a closed-wrapper, descriptor or Host-identity violation cannot become an `ingress.event`. Continuation descriptor presence is checked separately from the payload schema (`CONTINUATION_ARTIFACT_MISSING`/`MISMATCH`).
 
 ## 6. Tool Provider and Owner boundary
 
