@@ -80,3 +80,9 @@ PR #5 的 Head 树与 PR #4 已批准树**同一 tree hash**，`main..head` patc
 **Verdict：APPROVE_FOR_READY**（0 P0 / 0 P1；2 个 carried 非阻断 P2）。
 
 **Artifact：** `reviews/PR-5/round-1-95dc6b3.md`。
+---
+
+## 7. 评论回读记录
+
+- 新 top-level 评论 databaseId **`7259110233`**，URL <https://github.com/odango-chan/ca-openamsm-plugin/pull/5#issuecomment-7259110233>，`created_at` = `2026-11-29T16:42:07Z`，`updated_at` 与之相同（未编辑既有评论或 PR body）。
+- Artifact 首次提交 `16779d9d65858cc59ccc8e784cb5e283fc92dcc8`（branch `review/pr5-r1`，仅 `reviews/PR-5/round-1-95dc6b3.md` 一个文件；本段为回读后追加的第二提交）。
