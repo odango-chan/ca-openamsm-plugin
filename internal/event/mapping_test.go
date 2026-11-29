@@ -248,11 +248,6 @@ func TestAC00904RejectConflictingDiscriminator(t *testing.T) {
 			N1: binaryPart("n1SmMsg", slot.MediaTypeNAS, testsupport.N1Modify),
 			N2: binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2SetupResponse), N2Type: "PDU_RES_SETUP_RSP",
 		},
-		"release-complete-with-request": {
-			Operation: event.OperationUpdate, SmContextRef: "ref-1", Request: testsupport.UpdateJSONModify(),
-			N1: binaryPart("n1SmMsg", slot.MediaTypeNAS, testsupport.N1ReleaseComplete),
-			N2: binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2ModResponse), N2Type: "PDU_RES_MOD_REQ",
-		},
 	}
 	for name, input := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -262,6 +257,18 @@ func TestAC00904RejectConflictingDiscriminator(t *testing.T) {
 				t.Fatalf("err = %v", err)
 			}
 		})
+	}
+}
+
+func TestAC00904RejectUnsupportedContinuationN2(t *testing.T) {
+	_, err := event.Normalize(event.Input{
+		Operation: event.OperationUpdate, SmContextRef: "ref-1", Request: testsupport.UpdateContinuationJSON(),
+		N1: binaryPart("n1SmMsg", slot.MediaTypeNAS, testsupport.N1ReleaseComplete),
+		N2: binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2ModResponse), N2Type: "PDU_RES_MOD_REQ",
+	}, event.TestDoubleClassifier{})
+	var normalizationError *event.Error
+	if !errors.As(err, &normalizationError) || normalizationError.Code != event.CodeUnsupportedContinuationN2 {
+		t.Fatalf("err = %v, want %s", err, event.CodeUnsupportedContinuationN2)
 	}
 }
 
@@ -288,15 +295,19 @@ func TestAC00904RejectMalformedAndUnsupportedN1(t *testing.T) {
 	}
 }
 
-func TestAC00904RejectMissingN1(t *testing.T) {
-	if _, err := event.Normalize(event.Input{Operation: event.OperationCreate, Request: testsupport.CreateJSON()}, nil); err == nil {
-		t.Fatalf("Create without N1 must fail")
+func TestAC00904CreateWithoutBinaryIsValidAndUpdateNeedsDiscriminator(t *testing.T) {
+	create, err := event.Normalize(event.Input{Operation: event.OperationCreate, Request: testsupport.CreateJSON()}, nil)
+	if err != nil {
+		t.Fatalf("Create without binary reference must normalize: %v", err)
+	}
+	if len(create.Parts) != 0 {
+		t.Fatalf("Create without binary reference emitted descriptors: %+v", create.Parts)
 	}
 	if _, err := event.Normalize(event.Input{
 		Operation: event.OperationUpdate, SmContextRef: "ref-1", Request: testsupport.UpdateJSONModify(),
 		N2: binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2ModResponse), N2Type: "PDU_RES_MOD_REQ",
 	}, event.TestDoubleClassifier{}); err == nil {
-		t.Fatalf("Update without N1 must fail")
+		t.Fatalf("Update without a classification path must fail")
 	}
 }
 

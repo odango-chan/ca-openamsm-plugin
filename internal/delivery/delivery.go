@@ -7,8 +7,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"sync"
 	"time"
+
+	"github.com/odango-chan/ca-openamsm-plugin/internal/identity"
 )
 
 // Ack dispositions from IPC v1alpha1.
@@ -43,6 +46,10 @@ type Ack struct {
 	Error       *SafeError `json:"error,omitempty"`
 }
 
+// ErrHostIdentityLeak reports a forbidden Host identity key inside an ack,
+// delivery result or nested safe-error details.
+var ErrHostIdentityLeak = errors.New("forbidden Host identity key")
+
 // ValidAckDisposition reports whether the value belongs to the frozen set.
 func ValidAckDisposition(value string) bool {
 	switch value {
@@ -50,6 +57,33 @@ func ValidAckDisposition(value string) bool {
 		return true
 	}
 	return false
+}
+
+// Validate enforces the closed ingress.ack allowlist. Top-level Host identity
+// keys already fail strict IPC decoding; this method additionally rejects a
+// forbidden key nested inside error.details.
+func (a Ack) Validate() error {
+	if a.EventID == "" {
+		return errors.New("eventId is required")
+	}
+	if !ValidAckDisposition(a.Disposition) {
+		return errors.New("invalid ack disposition")
+	}
+	if a.Error != nil {
+		return a.Error.Validate()
+	}
+	return nil
+}
+
+// Validate rejects a Host identity key nested in freely-typed error details.
+func (e *SafeError) Validate() error {
+	if e == nil {
+		return nil
+	}
+	if found := identity.FindRaw(e.Details); found != "" {
+		return errors.Join(ErrHostIdentityLeak, errors.New(found))
+	}
+	return nil
 }
 
 // OutboundArtifact is one Host-staged delivery output descriptor.
@@ -103,6 +137,23 @@ type ResultPayload struct {
 // Payload projects a Result for the IPC frame.
 func (r Result) Payload(deliveryID string) ResultPayload {
 	return ResultPayload{DeliveryID: deliveryID, Disposition: r.Disposition, StatusCode: r.StatusCode, Error: r.Error}
+}
+
+// Validate enforces the delivery.result allowlist. deliveryId must be echoed;
+// every other Host identity key, including a nested details key, is forbidden.
+func (p ResultPayload) Validate() error {
+	if p.DeliveryID == "" {
+		return errors.New("deliveryId is required")
+	}
+	switch p.Disposition {
+	case DispositionDelivered, DispositionFailed, DispositionUnknown:
+	default:
+		return errors.New("invalid delivery disposition")
+	}
+	if p.Error != nil {
+		return p.Error.Validate()
+	}
+	return nil
 }
 
 // Waiter is the in-memory response waiter for one live HTTP/2 stream.

@@ -8,22 +8,19 @@ import (
 	"github.com/odango-chan/ca-openamsm-plugin/internal/ipc"
 )
 
-// handleAck enforces the closed ingress.ack allowlist. Any Host identity field
-// (runId, skillId, artifactRef, responseObligationId, deliveryId) fails strict
-// decoding and therefore terminates the process as a protocol violation.
+// handleAck enforces the closed ingress.ack allowlist. A top-level Host identity
+// field fails strict IPC decoding; a forbidden key nested in error.details
+// fails Ack.Validate. Both terminate the process as a protocol violation.
 func (p *Plugin) handleAck(frame ipc.Frame) error {
 	ack, err := ipc.DecodePayload[delivery.Ack](frame.Payload)
 	if err != nil {
 		return err
 	}
+	if err := ack.Validate(); err != nil {
+		return p.violation("ACK_PAYLOAD_INVALID", err.Error())
+	}
 	if frame.CorrelationID == "" {
 		return p.violation("ACK_CORRELATION_MISSING", frame.Type)
-	}
-	if ack.EventID == "" {
-		return p.violation("ACK_EVENT_ID_MISSING", frame.Type)
-	}
-	if !delivery.ValidAckDisposition(ack.Disposition) {
-		return p.violation("ACK_DISPOSITION_INVALID", ack.Disposition)
 	}
 	waiter := p.registry.ByIngressMessage(frame.CorrelationID)
 	if waiter == nil {

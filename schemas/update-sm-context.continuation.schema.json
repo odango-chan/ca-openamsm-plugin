@@ -2,16 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:connectionagent:plugin:openamsm:event:nsmf.update-sm-context.continuation",
   "title": "nsmf.update-sm-context.continuation payload",
-  "description": "Normalized F06 §4.1 continuation payload. It carries N1 PDU Session Release Complete (0xD4) and/or one of the three N2 completion responses; both may appear together for the same continuation.",
+  "description": "Normalized F06 v0.3.18 §4.2.2/§4.2.4 continuation payload. It carries N1 PDU Session Release Complete (0xD4) and/or one of the three N2 completion responses; both may appear together for one continuation Event. The wrapper and discriminator are closed. This schema validates only the four-key payload: it cannot validate artifacts[]. The Plugin and Host separately require at least one matching confirmation descriptor before publication (CONTINUATION_ARTIFACT_MISSING/MISMATCH).",
   "type": "object",
   "additionalProperties": false,
   "required": ["operationId", "smContextRef", "request", "discriminator"],
   "properties": {
     "operationId": { "const": "UpdateSmContext" },
-    "smContextRef": { "type": "string", "minLength": 1 },
+    "smContextRef": {
+      "type": "string",
+      "minLength": 1,
+      "description": "UpdateSmContext path parameter; never guessed from the body."
+    },
     "request": {
       "type": "object",
-      "description": "Verbatim SmContextUpdateData JSON object from the fixed TS 29.502 V19.5.0 OpenAPI source.",
+      "description": "Verbatim SmContextUpdateData JSON object from the fixed TS 29.502 V19.5.0 OpenAPI source. This object stays open: legitimate unknown/future OAS3 fields are preserved byte-for-byte.",
       "additionalProperties": true
     },
     "discriminator": {

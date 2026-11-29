@@ -24,6 +24,7 @@ const (
 	CodeCreateRequiresMultipart   = "SBI_CREATE_REQUIRES_MULTIPART"
 	CodeBodyTooLarge              = "SBI_BODY_TOO_LARGE"
 	CodeBoundaryMissing           = "SBI_BOUNDARY_MISSING"
+	CodeMultipartInvalid          = "SBI_MULTIPART_INVALID"
 	CodeJSONPartMissing           = "SBI_JSON_PART_MISSING"
 	CodeJSONPartDuplicate         = "SBI_JSON_PART_DUPLICATE"
 	CodeJSONInvalid               = "SBI_JSON_INVALID"
@@ -149,11 +150,11 @@ func parseMultipart(body io.Reader, boundary string, maxRequestBytes int64) (jso
 			break
 		}
 		if err != nil {
-			return nil, nil, &Error{Code: CodeMediaTypeUnsupported, Detail: "multipart: " + err.Error(), Err: err}
+			return nil, nil, &Error{Code: CodeMultipartInvalid, Detail: "multipart: " + err.Error(), Err: err}
 		}
 		partType, _, err := mime.ParseMediaType(part.Header.Get("Content-Type"))
 		if err != nil || partType == "" {
-			return nil, nil, &Error{Code: CodePartMediaTypeUnsupported, Detail: part.Header.Get("Content-Type")}
+			return nil, nil, &Error{Code: CodeMultipartInvalid, Detail: "part header: " + part.Header.Get("Content-Type")}
 		}
 		payload, err := readLimited(part, maxRequestBytes)
 		if err != nil {
@@ -311,9 +312,12 @@ func stringField(fields map[string]json.RawMessage, name string) (string, error)
 	return value, nil
 }
 
+// normalizeContentID removes at most one matching pair of angle brackets and
+// the optional surrounding whitespace. It never lower-cases, percent-decodes or
+// otherwise rewrites the peer-supplied token.
 func normalizeContentID(value string) string {
 	value = strings.TrimSpace(value)
-	for strings.HasPrefix(value, "<") && strings.HasSuffix(value, ">") && len(value) >= 2 {
+	if len(value) >= 2 && strings.HasPrefix(value, "<") && strings.HasSuffix(value, ">") {
 		value = strings.TrimSpace(value[1 : len(value)-1])
 	}
 	return value
