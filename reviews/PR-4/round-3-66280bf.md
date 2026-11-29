@@ -89,4 +89,4 @@ PR #3 先查 `error.details`，因此“缺 eventId + 嵌套身份”或“非�
 
 **Verdict：APPROVE_FOR_READY**（Round 3 同步增量：0 P0 / 0 P1；2 个非阻断 P2）。
 
-**Artifact：** `reviews/PR-4/round-3-66280bf.md`（commit `PENDING`；本评论 databaseId/URL 回读后追加并再次 push）。
+**Artifact：** `reviews/PR-4/round-3-66280bf.md`（commit `70283c5…`；本评论 databaseId `7258943705`，URL <https://github.com/odango-chan/ca-openamsm-plugin/pull/4#issuecomment-7258943705>，回读后追加）。
