@@ -2,7 +2,7 @@
 
 **Status:** module implementation IMPLEMENTED on `feature/issue-103-sr017-contract`. Module AC evidence is recorded in [AC-009 evidence](evidence/AC-009-verification.md); AC-017-02 target-repo contract evidence is in [AC-017-02 evidence](evidence/AC-017-02-verification.md) and is **candidate / NOT PASS**. Production T0 classifier binding is `BLOCKED_EXTERNAL_INPUT`; Next Host integration and real E2E remain NOT_RUN. SR-017 remains DRAFT.
 
-**Current Next design authority:** `ca-agent-next` `origin/main` `432008ce8ca992ce7246407617a2bcafad9930c1`; SR-017 v0.2.28 §11; F06 v0.3.18 §4.1/§4.2; Issue #103. This branch starts from target-repo PR #3 Head `4232b20da09d54d88711523e02994c185573a963`, which is an implementation reference, not design authority.
+**Current Next design authority:** `ca-agent-next` `origin/main` `432008ce8ca992ce7246407617a2bcafad9930c1`; SR-017 v0.2.28 §11; F06 v0.3.18 §4.1/§4.2; Issue #103. This PR #4 branch is based on target-repo PR #3 Head `4232b20da09d54d88711523e02994c185573a963` and has merged `origin/main` `b09fe12e50b19c5b8235b4d89fd8ed7816aeeb3d` (PR #3 merge plus round-1 P1/P2 fixes).
 
 - [Plugin Package / IPC v1alpha1](https://github.com/odango-chan/ca-agent-next/blob/432008ce8ca992ce7246407617a2bcafad9930c1/docs/%E8%A7%84%E8%8C%83/%E6%8F%92%E4%BB%B6%E5%8C%85%E4%B8%8E%E8%BF%9B%E7%A8%8B%E9%80%9A%E4%BF%A1%E5%8D%8F%E8%AE%AE%E8%A7%84%E8%8C%83.md)
 - [F05 Context / Artifact staging](https://github.com/odango-chan/ca-agent-next/blob/432008ce8ca992ce7246407617a2bcafad9930c1/docs/%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6/F05-Context%E4%B8%8EArtifact%E7%AE%A1%E7%90%86/Context%E4%B8%8EArtifact%E7%AE%A1%E7%90%86%E8%AE%BE%E8%AE%A1%E8%AF%B4%E6%98%8E%E4%B9%A6.md)
@@ -68,7 +68,7 @@ The Event names are normalized internal types. Their mapping to OpenAPI operatio
 
 `host.initialize` carries plugin identity expectations, `config` and `artifactStaging`. The Plugin answers `plugin.ready` with `pluginId`, `pluginVersion`, `ipcVersion` and the exact extension set. Any mismatch, unknown message, duplicate `messageId`, wrong `apiVersion`, invalid payload or oversized frame fails closed with exit code 2.
 
-`ingress.ack` accepts only `eventId`, `disposition` and an optional safe `error`; any `runId`, `skillId`, `artifactRef`, `responseObligationId` or `deliveryId` is a protocol violation and terminates the process.
+`ingress.ack` accepts only `eventId`, `disposition` and an optional safe `error`. Any top-level undeclared field is rejected by strict decoding, and `error.details` is recursively scanned: a Host identity key (`runId`, `skillId`, `artifactRef`, `responseObligationId`, `deliveryId`, `responseChannelId`, `correlationId`) at any object/array depth is a protocol violation and terminates the process before the ACK is delivered.
 
 `delivery.dispatch` is validated as a closed payload. `delivery.result` returns only `deliveryId`, disposition, optional `statusCode` and safe diagnostics; it never echoes Host-owned obligation/channel identity or a Run ID. `host.cancel` targets the Plugin-local ingress message or Event; `host.shutdown` stops the listener, cancels live waiters and reports `plugin.stopped.inFlightCount`.
 
@@ -194,7 +194,7 @@ NsmfRunExecutor, Resident lifecycle, RunStore, resource mapping, Owner claims, M
 | ca-client-tools PR #39 | OPEN / non-Draft; Phase B FINAL_PASS / PHASE_C_READY; Phase C consumer migration NOT_STARTED | Does not publish the T0 classifier API or the T2 Agent-callable Codec contract |
 | ca-client-tools Issue #44 | OPEN; requests the narrow T0 5GSM classifier API | Production AC-009-04 remains `BLOCKED_EXTERNAL_INPUT` |
 | ca-client-tools v1.2.0 | Provider v2 / Interface Package implementation | Consume only through the single Next Plugin Manager adapter |
-| This repository PR #1 | OPEN / Draft; design documentation only, Head `5bb987a` | Design baseline; not an implementation PR |
+| This repository PR #1 | OPEN / Draft; design documentation only, Head `8fc1cd2` (original tested baseline `5bb987a`) | Design baseline; not an implementation PR |
 | This repository Issue #2 / implementation branch | Implementation tracking; Go module, tests, CI | Module evidence only; not Host/system acceptance |
 | Next Python Host / ArtifactStore / Channel | NOT_IMPLEMENTED for the required OpenAMSM path | Module tests use a test Host; real Host integration is a later SR-010 gate |
 | OpenAMSM real Create/Modify/UE Release E2E | NOT_RUN | Tracked by SR-011 |
@@ -213,4 +213,6 @@ No Production Qualification is claimed.
 
 The new Plugin is the second independent business used to prove zero Core business coupling. No separate third Echo-like business is required after OpenAMSM.
 
-**Stack reconciliation (2026-11-28):** PR #1 design update `8fc1cd2d` is now an explicit parent of the PR #3 integration commit. Reused Go/Schema/test files remain byte-identical to the original PR #3 code Head `161ffe6344baa325f004899718392dfa49cce97e`; only documentation comparison pointers were updated. OAP-11/OAP-12/OAP-14 remain system/phase gates, not module prerequisites.
+**Stack reconciliation (2026-11-28):** PR #1 design update `8fc1cd2d` is now an explicit parent of the PR #3 integration commit. Reused Go/Schema/test files remained byte-identical to the original PR #3 code Head `161ffe6344baa325f004899718392dfa49cce97e` at that integration commit; only documentation comparison pointers were updated there. OAP-11/OAP-12/OAP-14 remain system/phase gates, not module prerequisites.
+
+**Round-1 review fix (2026-11-30):** tested source `f9b4227` adds the recursive nested `ingress.ack.error.details` rejection, fails closed on a missing `deliveryId`, rejects the unsupported `tools` manifest extension, and compiles `--test-only-classifier-double` only into a `-tags testonlyclassifier` build. The Host authoritative obligation/channel/delivery tuple, production classifier and real E2E remain NOT_RUN/BLOCKED. See [AC-009 evidence](evidence/AC-009-verification.md).

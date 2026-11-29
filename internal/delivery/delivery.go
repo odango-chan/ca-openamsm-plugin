@@ -4,10 +4,13 @@
 package delivery
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"sync"
 	"time"
 
@@ -29,12 +32,44 @@ const (
 	DispositionUnknown   = "unknown"
 )
 
-// SafeError is the IPC error object. Details carries only safe diagnostics.
+// SafeError is the IPC error object. Details carries only safe diagnostics and
+// is recursively scanned before use: a Host identity key at any nesting depth
+// (including inside arrays) fails the frame closed.
 type SafeError struct {
 	Code      string          `json:"code"`
 	Message   string          `json:"message"`
 	Retryable bool            `json:"retryable"`
 	Details   json.RawMessage `json:"details,omitempty"`
+}
+
+// HostIdentityError reports the first banned key found in arbitrary JSON.
+type HostIdentityError struct{ Key string }
+
+func (e *HostIdentityError) Error() string { return "Host identity key " + e.Key }
+
+// ValidateNoHostIdentity recursively scans arbitrary JSON for a Host identity
+// key. Objects and arrays at any depth are inspected; malformed or trailing
+// JSON fails closed. A nil/empty or JSON null value has nothing to scan. The
+// closed key set and the recursion live in internal/identity so the payload,
+// descriptor, ack and result boundaries share one list and one scanner.
+func ValidateNoHostIdentity(raw json.RawMessage) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(trimmed))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return fmt.Errorf("invalid details JSON: %w", err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return fmt.Errorf("trailing data after details JSON")
+	}
+	if key := identity.Find(value); key != "" {
+		return &HostIdentityError{Key: key}
+	}
+	return nil
 }
 
 // Ack is the closed ingress.ack payload. The struct defines the allowlist: any
@@ -46,9 +81,16 @@ type Ack struct {
 	Error       *SafeError `json:"error,omitempty"`
 }
 
-// ErrHostIdentityLeak reports a forbidden Host identity key inside an ack,
-// delivery result or nested safe-error details.
-var ErrHostIdentityLeak = errors.New("forbidden Host identity key")
+// Errors reported by the closed ingress.ack and delivery.result allowlists.
+var (
+	// ErrHostIdentityLeak reports a forbidden Host identity key nested inside a
+	// safe-error details object.
+	ErrHostIdentityLeak = errors.New("forbidden Host identity key")
+	// ErrMissingAckEventID reports an ingress.ack without eventId.
+	ErrMissingAckEventID = errors.New("eventId is required")
+	// ErrInvalidAckDisposition reports a disposition outside the frozen set.
+	ErrInvalidAckDisposition = errors.New("invalid ack disposition")
+)
 
 // ValidAckDisposition reports whether the value belongs to the frozen set.
 func ValidAckDisposition(value string) bool {
@@ -61,29 +103,32 @@ func ValidAckDisposition(value string) bool {
 
 // Validate enforces the closed ingress.ack allowlist. Top-level Host identity
 // keys already fail strict IPC decoding; this method additionally rejects a
-// forbidden key nested inside error.details.
+// forbidden key nested at any depth inside error.details.
 func (a Ack) Validate() error {
 	if a.EventID == "" {
-		return errors.New("eventId is required")
+		return ErrMissingAckEventID
 	}
 	if !ValidAckDisposition(a.Disposition) {
-		return errors.New("invalid ack disposition")
+		return ErrInvalidAckDisposition
 	}
-	if a.Error != nil {
-		return a.Error.Validate()
-	}
-	return nil
+	return a.Error.Validate()
 }
 
-// Validate rejects a Host identity key nested in freely-typed error details.
+// Validate rejects a forbidden Host identity key nested anywhere in the
+// free-form details, and fails closed when the details JSON is malformed.
 func (e *SafeError) Validate() error {
 	if e == nil {
 		return nil
 	}
-	if found := identity.FindRaw(e.Details); found != "" {
-		return errors.Join(ErrHostIdentityLeak, errors.New(found))
+	err := ValidateNoHostIdentity(e.Details)
+	if err == nil {
+		return nil
 	}
-	return nil
+	var identityError *HostIdentityError
+	if errors.As(err, &identityError) {
+		return errors.Join(ErrHostIdentityLeak, err)
+	}
+	return err
 }
 
 // OutboundArtifact is one Host-staged delivery output descriptor.

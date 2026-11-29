@@ -3,7 +3,10 @@
 // or delivery.result.
 package identity
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"sort"
+)
 
 // ForbiddenKeys is the F06 §4.2.7 / §4.2.8 closed set. delivery.result may echo
 // the Host-supplied deliveryId at its top level; that single exception is
@@ -29,8 +32,10 @@ func IsForbidden(key string) bool {
 }
 
 // Find scans an arbitrary JSON value for a forbidden key at any nesting depth
-// and returns the first key found. It uses an explicit stack so a deeply nested
-// Host-supplied details object cannot exhaust the goroutine stack.
+// and returns the first key found. Object keys are visited in sorted order and
+// each object's own keys are checked before its children, so the reported key
+// is deterministic. It uses an explicit stack so a deeply nested Host-supplied
+// details object cannot exhaust the goroutine stack.
 func Find(value any) string {
 	stack := []any{value}
 	for len(stack) > 0 {
@@ -38,14 +43,24 @@ func Find(value any) string {
 		stack = stack[:len(stack)-1]
 		switch typed := current.(type) {
 		case map[string]any:
-			for key, child := range typed {
+			keys := make([]string, 0, len(typed))
+			for key := range typed {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
 				if IsForbidden(key) {
 					return key
 				}
-				stack = append(stack, child)
+			}
+			// Push children in reverse so the first sorted key is visited next.
+			for index := len(keys) - 1; index >= 0; index-- {
+				stack = append(stack, typed[keys[index]])
 			}
 		case []any:
-			stack = append(stack, typed...)
+			for index := len(typed) - 1; index >= 0; index-- {
+				stack = append(stack, typed[index])
+			}
 		}
 	}
 	return ""

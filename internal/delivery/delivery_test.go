@@ -2,6 +2,7 @@ package delivery_test
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"sync"
@@ -11,7 +12,7 @@ import (
 	"github.com/odango-chan/ca-openamsm-plugin/internal/ipc"
 )
 
-func TestAC00905ClaimTripleBinding(t *testing.T) {
+func TestAC00905ClaimChannelAndEventTypeBinding(t *testing.T) {
 	registry := delivery.NewRegistry()
 	waiter, err := registry.Register("evt-1", "nsmf.create-sm-context")
 	if err != nil {
@@ -105,6 +106,45 @@ func TestAC00905WaiterStoresNoHostIdentity(t *testing.T) {
 				t.Fatalf("Waiter must not store Host identity field %q", name)
 			}
 		}
+	}
+}
+
+func TestAC00905AckNestedErrorDetailsRejected(t *testing.T) {
+	safe := []byte(`{"diagnostic":"safe","nested":{"attempt":2,"items":[{"note":"ok"}]}}`)
+	if err := delivery.ValidateNoHostIdentity(safe); err != nil {
+		t.Fatalf("safe details rejected: %v", err)
+	}
+	if err := delivery.ValidateNoHostIdentity(nil); err != nil {
+		t.Fatalf("empty details rejected: %v", err)
+	}
+	if err := delivery.ValidateNoHostIdentity([]byte(`null`)); err != nil {
+		t.Fatalf("null details rejected: %v", err)
+	}
+	cases := map[string]struct {
+		details string
+		key     string
+	}{
+		"top-level-object": {details: `{"runId":"run-leak","responseObligationId":"obl-leak"}`, key: "responseObligationId"},
+		"nested-object":    {details: `{"diagnostic":{"artifactRef":"art-leak"}}`, key: "artifactRef"},
+		"nested-array":     {details: `{"diagnostics":[{"note":"ok"},{"skillId":"skill-leak"}]}`, key: "skillId"},
+		"deep-array":       {details: `[[{"note":"ok"}],[{"deeper":{"correlationId":"corr-leak"}}]]`, key: "correlationId"},
+		"delivery-key":     {details: `{"nested":{"deliveryId":"del-leak"}}`, key: "deliveryId"},
+		"channel-key":      {details: `{"nested":[{"responseChannelId":"ch-leak"}]}`, key: "responseChannelId"},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			err := delivery.ValidateNoHostIdentity([]byte(testCase.details))
+			var identity *delivery.HostIdentityError
+			if !errors.As(err, &identity) {
+				t.Fatalf("err = %v, want HostIdentityError", err)
+			}
+			if identity.Key != testCase.key {
+				t.Fatalf("key = %q, want %q", identity.Key, testCase.key)
+			}
+		})
+	}
+	if err := delivery.ValidateNoHostIdentity([]byte(`{"diagnostic":`)); err == nil {
+		t.Fatalf("malformed details must fail closed")
 	}
 }
 

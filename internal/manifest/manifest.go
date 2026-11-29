@@ -92,18 +92,17 @@ type Response struct {
 
 // Package is a validated manifest plus its parsed schemas.
 type Package struct {
-	Root                  string
-	APIVersion            string
-	Kind                  string
-	PluginID              string
-	Version               string
-	Executable            string
-	Args                  []string
-	Protocol              string
-	Extensions            []string
-	Events                []Event
-	Responses             []Response
-	ToolsInterfacePackage string
+	Root       string
+	APIVersion string
+	Kind       string
+	PluginID   string
+	Version    string
+	Executable string
+	Args       []string
+	Protocol   string
+	Extensions []string
+	Events     []Event
+	Responses  []Response
 }
 
 type artifactDoc struct {
@@ -209,15 +208,18 @@ func Load(root string) (*Package, error) {
 	if _, err := relativeFile(absoluteRoot, pkg.Executable, false); err != nil {
 		return nil, err
 	}
+	if doc.Extensions.Tools != nil {
+		// This package declares event.ingress/event.delivery only; the binary has
+		// no tools extension. Reject it here rather than advertising an extension
+		// that plugin.ready cannot honour.
+		return nil, &Error{Code: CodeExtensionUnknown, Detail: ExtensionTools}
+	}
 
 	if doc.Extensions.EventIngress != nil {
 		pkg.Extensions = append(pkg.Extensions, ExtensionIngress)
 	}
 	if doc.Extensions.EventDelivery != nil {
 		pkg.Extensions = append(pkg.Extensions, ExtensionDelivery)
-	}
-	if doc.Extensions.Tools != nil {
-		pkg.Extensions = append(pkg.Extensions, ExtensionTools)
 	}
 	if len(pkg.Extensions) == 0 {
 		return nil, &Error{Code: CodeManifestInvalid, Detail: "extensions"}
@@ -322,12 +324,6 @@ func Load(root string) (*Package, error) {
 		}
 	}
 
-	if doc.Extensions.Tools != nil {
-		if strings.TrimSpace(doc.Extensions.Tools.InterfacePackage) == "" {
-			return nil, &Error{Code: CodeManifestInvalid, Detail: "tools.interfacePackage"}
-		}
-		pkg.ToolsInterfacePackage = doc.Extensions.Tools.InterfacePackage
-	}
 	return pkg, nil
 }
 

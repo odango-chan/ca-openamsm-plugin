@@ -2,22 +2,36 @@ package plugin
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/odango-chan/ca-openamsm-plugin/internal/delivery"
 	"github.com/odango-chan/ca-openamsm-plugin/internal/ipc"
 )
 
-// handleAck enforces the closed ingress.ack allowlist. A top-level Host identity
-// field fails strict IPC decoding; a forbidden key nested in error.details
-// fails Ack.Validate. Both terminate the process as a protocol violation.
+// handleAck enforces the closed ingress.ack allowlist. Any top-level Host
+// identity field (runId, skillId, artifactRef, responseObligationId, deliveryId,
+// responseChannelId, correlationId) fails strict decoding; the same key nested
+// at any depth in error.details fails Ack.Validate, as does malformed details
+// JSON. Both terminate the process as a protocol violation without delivering
+// the ACK.
 func (p *Plugin) handleAck(frame ipc.Frame) error {
 	ack, err := ipc.DecodePayload[delivery.Ack](frame.Payload)
 	if err != nil {
 		return err
 	}
 	if err := ack.Validate(); err != nil {
-		return p.violation("ACK_PAYLOAD_INVALID", err.Error())
+		var identityError *delivery.HostIdentityError
+		switch {
+		case errors.As(err, &identityError):
+			return p.violation("ACK_ERROR_DETAILS_HOST_IDENTITY", identityError.Key)
+		case errors.Is(err, delivery.ErrMissingAckEventID):
+			return p.violation("ACK_EVENT_ID_MISSING", frame.Type)
+		case errors.Is(err, delivery.ErrInvalidAckDisposition):
+			return p.violation("ACK_DISPOSITION_INVALID", ack.Disposition)
+		default:
+			return p.violation("ACK_ERROR_DETAILS_INVALID", frame.Type)
+		}
 	}
 	if frame.CorrelationID == "" {
 		return p.violation("ACK_CORRELATION_MISSING", frame.Type)
@@ -42,15 +56,10 @@ type dispatchFailure struct {
 	message string
 }
 
-// dispatchCodeDeliveryIDMissing is the one dispatch validation failure that
-// cannot produce a compliant delivery.result: there is no Host deliveryId to
-// echo, so it is a protocol violation rather than a rejected-result payload.
-const dispatchCodeDeliveryIDMissing = "DELIVERY_ID_MISSING"
-
+// validateDispatch checks the rejected-result rules. A missing deliveryId is
+// deliberately not part of this set: it is handled before this call as a
+// protocol violation because delivery.result cannot echo an empty id.
 func validateDispatch(dispatch delivery.Dispatch) *dispatchFailure {
-	if dispatch.DeliveryID == "" {
-		return &dispatchFailure{code: dispatchCodeDeliveryIDMissing, message: "deliveryId is required"}
-	}
 	if dispatch.ResponseObligationID == "" {
 		return &dispatchFailure{code: "RESPONSE_OBLIGATION_MISSING", message: "responseObligationId is required"}
 	}
@@ -82,14 +91,12 @@ func (p *Plugin) handleDispatch(frame ipc.Frame) error {
 	if err != nil {
 		return err
 	}
+	// delivery.result must echo the Host-provided deliveryId. A dispatch without
+	// one is a protocol violation: do not emit an empty-ID result.
+	if dispatch.DeliveryID == "" {
+		return p.violation("DELIVERY_ID_MISSING", frame.Type)
+	}
 	if failure := validateDispatch(dispatch); failure != nil {
-		if failure.code == dispatchCodeDeliveryIDMissing {
-			// F06 §4.2.2 requires delivery.result to echo the Host-provided
-			// deliveryId. Without one there is no compliant result to publish,
-			// so this is a dispatch protocol violation terminated before any
-			// delivery.result frame is emitted (never an empty deliveryId).
-			return p.violation(failure.code, failure.message)
-		}
 		p.sendResult(frame.MessageID, dispatch.DeliveryID, delivery.Failed(failure.code, failure.message))
 		return nil
 	}

@@ -3,16 +3,16 @@
 Independent Go Event/Delivery Plugin for OpenAMSM SBI protocol ingress and response delivery.
 
 **Normative Host contract:** ca-agent-next Plugin Package / Plugin IPC v1alpha1 (already merged), the F05 staging contract, and F06 v0.3.18 §4.1/§4.2 for the three normalized Events.
-**Current Next design authority:** `ca-agent-next` `origin/main` `432008ce8ca992ce7246407617a2bcafad9930c1`; SR-017 v0.2.28 §11 and Issue #103. This repository's PR #3 branch started from PR #3 Head `4232b20da09d54d88711523e02994c185573a963`.
+**Current Next design authority:** `ca-agent-next` `origin/main` `432008ce8ca992ce7246407617a2bcafad9930c1`; SR-017 v0.2.28 §11 and Issue #103. This PR #4 branch is based on PR #3 Head `4232b20da09d54d88711523e02994c185573a963` and has merged target-repo `origin/main` `b09fe12e50b19c5b8235b4d89fd8ed7816aeeb3d` (PR #3 merge, including the round-1 P1/P2 fixes).
 **Implementation tracking:** this repository [Issue #2](https://github.com/odango-chan/ca-openamsm-plugin/issues/2) and ca-agent-next Issue #103 (`AC-017-02`), branch `feature/issue-103-sr017-contract`.
 
-## Status (2026-11-29)
+## Status (2026-11-30)
 
 | Item | State |
 |---|---|
 | Go module implementation | IMPLEMENTED on the implementation branch |
 | AC-009-01/02/03/05/06 module tests | PASS — see [AC evidence](docs/evidence/AC-009-verification.md) |
-| AC-009-04 Event mapping / Schema / test-double | PASS (test-double mapping only) |
+| AC-009-04 Event mapping / Schema / test-double | PASS (test-double mapping only; flag exists only in `-tags testonlyclassifier` builds) |
 | AC-009-04 production T0 classifier API binding | **BLOCKED_EXTERNAL_INPUT** — `ca-client-tools#44` has not published the narrow 5GSM classifier API |
 | AC-017-02 target-repo Event/Schema/fixture contract | **IMPLEMENTED (candidate), NOT PASS** — local fixture/schema tests pass; independent review and actual target acceptance remain pending. See [AC-017-02 evidence](docs/evidence/AC-017-02-verification.md) |
 | Package version `0.1.0` | **Candidate manifest version only — not a formal Package Release** |
@@ -90,7 +90,7 @@ The module tests use a real test Host (spawns the built binary and speaks IPC v1
 - `tlsCertFile`/`tlsKeyFile` enable HTTP/2 over TLS. Without them the listener is plaintext h2c (prior knowledge), with no HTTP/1.1 fallback.
 - `host.initialize.payload.artifactStaging.inboundDirectory` / `outboundDirectory` are created and owned by the Host. The Plugin writes inbound files only and reads the exact outbound files named by the current dispatch.
 
-`--test-only-classifier-double` exists only so module tests can exercise Update mapping. It is not the manifest argv and must never be used in a production report; production `UpdateSmContext` classification remains `BLOCKED_EXTERNAL_INPUT` until `ca-client-tools#44` publishes and pins the exact API.
+`--test-only-classifier-double` exists only so module tests can exercise Update mapping. It is compiled only into an explicit `-tags testonlyclassifier` test build; the production binary rejects the flag with exit 2. It is never the manifest argv and must never be used in a production report; production `UpdateSmContext` classification remains `BLOCKED_EXTERNAL_INPUT` until `ca-client-tools#44` publishes and pins the exact API.
 
 ## Artifact slots
 
@@ -104,7 +104,9 @@ The module tests use a real test Host (spawns the built binary and speaks IPC v1
 | `n1.response` | Outbound | `application/vnd.3gpp.5gnas` |
 | `n2.response` | Outbound | `application/vnd.3gpp.ngap` |
 
-`n2Ext1.request` completes the F06 §4.1 `n2SmInfoExt1.contentId` mapping (P2-01). Create and Update declare it optional; Update also declares the optional `n2.request`. A continuation Ext1 slot has no frozen contract and is **NOT_RUN** — the ingress fails closed with `N2_EXT1_CONTINUATION_UNSPECIFIED` rather than guessing a slot or silently dropping bytes.
+`n2Ext1.request` completes the F06 §4.1 `n2SmInfoExt1.contentId` mapping. Create and Update declare it optional; Update also declares the optional `n2.request`. A continuation Ext1 slot has no frozen contract and is **NOT_RUN** — the ingress fails closed with `N2_EXT1_CONTINUATION_UNSPECIFIED` rather than guessing a slot or silently dropping bytes.
 
 Documents: [architecture](docs/architecture.md) · [implementation notes](docs/implementation.md) · [acceptance](docs/acceptance.md) · [module AC evidence](docs/evidence/AC-009-verification.md) · [AC-017-02 contract evidence](docs/evidence/AC-017-02-verification.md)
-**Snapshot distinction (2026-11-29):** the original AC-009 module evidence remains pinned to its tested source tree and is not rewritten. The AC-017-02 contract work adds F06 v0.3.18 §4.1/§4.2 payload/Schema/fixture tests and does **not** promote AC-017-02, SR-017, Next Host integration, the production classifier or real 5GC E2E. `metadata.version: 0.1.0` is a candidate manifest value, never evidence of a formal Package Release.
+**Snapshot distinction (2026-11-30):** the original AC-009 module evidence remains pinned to its tested source tree (`f9b4227`, PR #3) and is not rewritten. The AC-017-02 contract work adds F06 v0.3.18 §4.1/§4.2 payload/Schema/fixture tests and does **not** promote AC-017-02, SR-017, Next Host integration, the production classifier or real 5GC E2E. `metadata.version: 0.1.0` is a candidate manifest value, never evidence of a formal Package Release.
+
+**Round-1 review fix (2026-11-30):** PR #3 review `7258509547` P1-01 (nested ACK `error.details` Host identities) and related P2-02/03/04/05/07/08 are fixed at tested source `f9b4227`; P2-01 (Create requiredness) is resolved by the PR #4 contract layer and P2-06 (serial dispatch) remains a documented follow-up. The Host three-way obligation identity, production T0 classifier and real Next/OpenAMSM E2E remain NOT_RUN/BLOCKED. See [AC-009 evidence](docs/evidence/AC-009-verification.md) and [AC-017-02 evidence](docs/evidence/AC-017-02-verification.md).

@@ -1,7 +1,7 @@
 # AC-017-02 target-repo contract evidence — SR-017 Issue #103
 
 **Status:** target-repository implementation **CANDIDATE — NOT PASS**. Local schema/fixture/Go tests pass in this worktree. Independent review of this Head and actual Next target acceptance are still required; SR-017 remains **DRAFT**. Nothing here is a formal Package Release or a real Next/OpenAMSM E2E result.
-**Branch:** `feature/issue-103-sr017-contract`, based on target-repo PR #3 Head `4232b20da09d54d88711523e02994c185573a963`.
+**Branch:** `feature/issue-103-sr017-contract` (PR #4), based on target-repo PR #3 Head `4232b20da09d54d88711523e02994c185573a963`; merged with target-repo `origin/main` `b09fe12e50b19c5b8235b4d89fd8ed7816aeeb3d` (PR #3 merge, including the round-1 P1/P2 fixes). The contract layer is unchanged by that merge: the tree is PR #3 tested fixes + the PR #4 F06 §4.2 contract layer.
 **Next design authority (read-only):** `ca-agent-next` `origin/main` `432008ce8ca992ce7246407617a2bcafad9930c1`; F06 v0.3.18 §4.1/§4.2; SR-017 v0.2.28 §11; Issue #103.
 **Fixed OpenAPI source:** `env-openamsm@dc83ccbf5be54dcc7112dd43ba95ea6fa5975550`, `upstream/openamsm/lib/sbi/support/r19-20260402-openapitools-7.20.0/standard/TS29502_Nsmf_PDUSession.yaml`, blob `3572be0315a782691ce8b5546b7bc1d5b22fcd64`; `TS29571_CommonData.yaml` blob `e09e9bb4aef0cf24aee008da06b1ef0023475efb`. The original YAML is not vendored or modified; the Plugin preserves the original `request` object and invents no 3GPP field.
 
@@ -73,8 +73,8 @@ ok  github.com/odango-chan/ca-openamsm-plugin/internal/staging
 EXIT=0
 ```
 
-- Full suite: **109 top-level test functions, 191 passing test cases (including subtests), 0 failures, 0 skips**.
-- AC-017-02 targeted: `go test ./internal/contract/... ./internal/plugin/... -run AC01702 -count=1` → **12 top-level tests, 46 passing cases** (27 fixture subtests + 4 label-precedence subtests + 3 N2-only-negative subtests + 12 top-level).
+- Full suite on the merged tree: **114 top-level test functions, 206 passing test cases (including subtests), 0 failures, 0 skips** (8 packages with tests: `contract`, `delivery`, `event`, `ipc`, `manifest`, `plugin`, `sbi`, `staging`; 4 without test files: `cmd/openamsm-plugin`, `identity`, `slot`, `testsupport`). PR #4 Head `7593f5c` before the PR #3 merge measured 109 / 191.
+- AC-017-02 targeted: `go test ./internal/contract/... ./internal/plugin/... -run AC01702 -count=1` → **12 top-level tests, 46 passing cases** (27 fixture subtests + 4 label-precedence subtests + 3 N2-only-negative subtests + 12 top-level). This set is unchanged by the merge.
 - Schema validation uses `github.com/santhosh-tekuri/jsonschema/v6 v6.0.3` against the repository's Draft 2020-12 schemas; no Python `jsonschema` suite exists in this repository, so no pre-existing Python failures are claimed or hidden.
 - `go test ./... -count=1 -race` → PASS.
 - `go vet ./...` → PASS.
@@ -102,6 +102,20 @@ go test ./internal/plugin/... -run AC00905 -count=1
 | P2-05 N1/N2 precedence inside step 4 | N1 classification (and its error) is decided before N2 type classification; precedence is N1 unsupported > N2 unsupported > missing | `TestAC00904Step4N1PrecedesN2` (5 cases), existing `TestAC01702LabelPrecedence/n1-before-n2-in-continuation` |
 
 The design reading confirmed by the reviewer is implemented: `0xC9`/`0xD1` + known non-completion N2 is a valid new `nsmf.update-sm-context`; `0xD4` + known non-completion is `REJECT_UNSUPPORTED_CONTINUATION_N2`; N2-only/no new operation is `REJECT_N2_TYPE_UNSUPPORTED`. The 27-directory §4.2.6 fixture set is unchanged; the new P1 negative case is a non-fixture contract test because §4.2.6 fixes the directory set and count.
+
+### 3.2 PR #3 round-1 regressions preserved on the merged tree
+
+The merge with `origin/main` `b09fe12` keeps both suites. PR #3's P1/P2 regressions still run and pass, and the ack identity checks are now one implementation rather than two:
+
+| PR #3 regression | Result on merged tree |
+|---|---|
+| `TestAC00905AckNestedDetailsFailClosed` (object/array/deep `error.details` identities, object/array/`accepted`/`rejected`/`duplicate_attached`, exit 2, `ACK_ERROR_DETAILS_HOST_IDENTITY`) | PASS — `handleAck` maps the shared recursive `delivery.ValidateNoHostIdentity`/`identity` scanner back to the PR #3 transport codes |
+| `TestAC00905MissingDeliveryIDFailsClosed` (dispatch omits `deliveryId`) | PASS — exit 2, no `delivery.result` |
+| `TestAC00905AckNestedErrorDetailsRejected` (unit: all seven keys at top level/nested/array/deep; malformed JSON fails closed) | PASS |
+| `TestAC00905SecondDispatchAfterDeliveryFails` (consumed channel, not Host obligation authority) | PASS |
+| `TestAC00905MissingDeliveryIDFailsBeforeAnyResult` (blank `deliveryId`; PR #4 variant) | PASS |
+
+`internal/delivery` keeps the single recursive scan (`ValidateNoHostIdentity`, strict JSON decode, deterministic sorted key order) and `internal/identity` owns the closed seven-key list and recursion; the PR #4 `Ack.Validate`/`SafeError.Validate`/`ResultPayload.Validate` allowlists call it instead of duplicating the check. No PR #3 or PR #4 test was removed; the merge renamed nothing except PR #3's pre-existing `TestAC00905WrongObligationSecondDispatchFails` → `TestAC00905SecondDispatchAfterDeliveryFails` (already on `main`).
 
 ## 4. Non-claims and remaining gates
 
