@@ -29,23 +29,23 @@ func IsForbidden(key string) bool {
 }
 
 // Find scans an arbitrary JSON value for a forbidden key at any nesting depth
-// and returns the first key found.
+// and returns the first key found. It uses an explicit stack so a deeply nested
+// Host-supplied details object cannot exhaust the goroutine stack.
 func Find(value any) string {
-	switch typed := value.(type) {
-	case map[string]any:
-		for key, child := range typed {
-			if IsForbidden(key) {
-				return key
+	stack := []any{value}
+	for len(stack) > 0 {
+		current := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		switch typed := current.(type) {
+		case map[string]any:
+			for key, child := range typed {
+				if IsForbidden(key) {
+					return key
+				}
+				stack = append(stack, child)
 			}
-			if found := Find(child); found != "" {
-				return found
-			}
-		}
-	case []any:
-		for _, child := range typed {
-			if found := Find(child); found != "" {
-				return found
-			}
+		case []any:
+			stack = append(stack, typed...)
 		}
 	}
 	return ""
