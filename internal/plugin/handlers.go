@@ -42,9 +42,14 @@ type dispatchFailure struct {
 	message string
 }
 
+// dispatchCodeDeliveryIDMissing is the one dispatch validation failure that
+// cannot produce a compliant delivery.result: there is no Host deliveryId to
+// echo, so it is a protocol violation rather than a rejected-result payload.
+const dispatchCodeDeliveryIDMissing = "DELIVERY_ID_MISSING"
+
 func validateDispatch(dispatch delivery.Dispatch) *dispatchFailure {
 	if dispatch.DeliveryID == "" {
-		return &dispatchFailure{code: "DELIVERY_ID_MISSING", message: "deliveryId is required"}
+		return &dispatchFailure{code: dispatchCodeDeliveryIDMissing, message: "deliveryId is required"}
 	}
 	if dispatch.ResponseObligationID == "" {
 		return &dispatchFailure{code: "RESPONSE_OBLIGATION_MISSING", message: "responseObligationId is required"}
@@ -78,6 +83,13 @@ func (p *Plugin) handleDispatch(frame ipc.Frame) error {
 		return err
 	}
 	if failure := validateDispatch(dispatch); failure != nil {
+		if failure.code == dispatchCodeDeliveryIDMissing {
+			// F06 §4.2.2 requires delivery.result to echo the Host-provided
+			// deliveryId. Without one there is no compliant result to publish,
+			// so this is a dispatch protocol violation terminated before any
+			// delivery.result frame is emitted (never an empty deliveryId).
+			return p.violation(failure.code, failure.message)
+		}
 		p.sendResult(frame.MessageID, dispatch.DeliveryID, delivery.Failed(failure.code, failure.message))
 		return nil
 	}
@@ -102,24 +114,45 @@ func (p *Plugin) handleDispatch(frame ipc.Frame) error {
 }
 
 func (p *Plugin) sendResult(correlationID, deliveryID string, result delivery.Result) {
-	payload := result.Payload(deliveryID)
-	if err := payload.Validate(); err != nil {
-		// Defense in depth: never publish a result carrying a forbidden nested
-		// Host identity, even if a future internal Result is constructed wrongly.
-		payload = delivery.ResultPayload{
-			DeliveryID:  deliveryID,
-			Disposition: delivery.DispositionFailed,
-			Error: &delivery.SafeError{
-				Code:      "DELIVERY_RESULT_IDENTITY_REJECTED",
-				Message:   "delivery result with Host identity was rejected",
-				Retryable: false,
-			},
-		}
+	payload, ok := resultPayloadForPublication(deliveryID, result)
+	if !ok {
+		// Defense in depth: never publish an empty deliveryId or a result whose
+		// disposition/identity cannot satisfy the delivery.result allowlist.
+		p.logger.Printf("DELIVERY_RESULT_NOT_SENT code=DELIVERY_RESULT_UNPUBLISHABLE")
+		return
 	}
 	messageID := p.nextMessageID("d")
 	if err := p.writer.Send(messageID, correlationID, "delivery.result", payload); err != nil {
 		p.logger.Printf("DELIVERY_RESULT_NOT_SENT code=%s", err)
 	}
+}
+
+// resultPayloadForPublication builds the closed delivery.result payload and
+// re-validates it. The first attempt is exact. If a nested Host identity in
+// error.details is the only violation, the real failure code/message/retryable
+// are preserved and only the unsafe free-form details are dropped; the payload
+// is validated again before it may be sent. An empty deliveryId is never
+// publishable because it cannot echo the Host value.
+func resultPayloadForPublication(deliveryID string, result delivery.Result) (delivery.ResultPayload, bool) {
+	if deliveryID == "" {
+		return delivery.ResultPayload{}, false
+	}
+	payload := result.Payload(deliveryID)
+	if payload.Validate() == nil {
+		return payload, true
+	}
+	payload = result.Payload(deliveryID)
+	if payload.Error != nil {
+		payload.Error = &delivery.SafeError{
+			Code:      payload.Error.Code,
+			Message:   payload.Error.Message,
+			Retryable: payload.Error.Retryable,
+		}
+	}
+	if payload.Validate() != nil {
+		return delivery.ResultPayload{}, false
+	}
+	return payload, true
 }
 
 type cancelPayload struct {

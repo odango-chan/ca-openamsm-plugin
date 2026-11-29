@@ -29,6 +29,7 @@ const (
 	CodeT0Blocked                    = "T0_BLOCKED_EXTERNAL_INPUT"
 	CodeN2TypeMissing                = "N2_TYPE_MISSING"
 	CodeN2TypeUnknown                = "N2_TYPE_UNKNOWN"
+	CodeN2TypeUnsupported            = "N2_TYPE_UNSUPPORTED"
 	CodeN2TypeWithoutPart            = "N2_TYPE_WITHOUT_PART"
 	CodeN2Ext1TypeWithoutPart        = "N2_EXT1_TYPE_WITHOUT_PART"
 	CodeConflictingDiscriminator     = "CONFLICTING_DISCRIMINATOR"
@@ -159,8 +160,33 @@ func normalizeCreate(input Input, request json.RawMessage) (Event, error) {
 }
 
 func normalizeUpdate(input Input, request json.RawMessage, classifier Classifier) (Event, error) {
-	// Part/type integrity is checked before classification so that a mismatched
-	// pair fails without invoking the T0 seam.
+	// F06 §4.2.7 precedence, steps 4→6. N1 classification precedes the N2
+	// classification/type checks so an unsupported N1 keeps the N1 label even
+	// when N2 is also unsupported in the same request. Part/type integrity is
+	// still decided before the Event-producing branches, and step 6 (no
+	// classifiable N1/N2) is only reported after both sides were inspected.
+	// The T0 seam is a pure classifier, so invoking it first changes no state.
+	var class N1Class
+	if input.N1 != nil {
+		if classifier == nil {
+			return Event{}, &Error{Code: CodeT0Blocked, Detail: "classifier not configured"}
+		}
+		classified, err := classifier.ClassifyN1(input.N1.Bytes)
+		if err != nil {
+			switch {
+			case errors.Is(err, ErrBlockedExternalInput):
+				return Event{}, &Error{Code: CodeT0Blocked, Detail: err.Error(), Err: err}
+			case errors.Is(err, ErrMalformedN1):
+				return Event{}, &Error{Code: CodeN1Malformed, Detail: err.Error(), Err: err}
+			case errors.Is(err, ErrUnsupportedN1):
+				return Event{}, &Error{Code: CodeN1Unsupported, Detail: err.Error(), Err: err}
+			default:
+				return Event{}, &Error{Code: CodeT0Blocked, Detail: err.Error(), Err: err}
+			}
+		}
+		class = classified
+	}
+
 	if input.N2 != nil && input.N2Type == "" {
 		return Event{}, &Error{Code: CodeN2TypeMissing}
 	}
@@ -204,24 +230,15 @@ func normalizeUpdate(input Input, request json.RawMessage, classifier Classifier
 			}
 			return normalized, nil
 		}
-		return Event{}, &Error{Code: CodeMissingDiscriminator, Detail: "no classifiable N1/N2 discriminator"}
-	}
-
-	if classifier == nil {
-		return Event{}, &Error{Code: CodeT0Blocked, Detail: "classifier not configured"}
-	}
-	class, err := classifier.ClassifyN1(input.N1.Bytes)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrBlockedExternalInput):
-			return Event{}, &Error{Code: CodeT0Blocked, Detail: err.Error(), Err: err}
-		case errors.Is(err, ErrMalformedN1):
-			return Event{}, &Error{Code: CodeN1Malformed, Detail: err.Error(), Err: err}
-		case errors.Is(err, ErrUnsupportedN1):
-			return Event{}, &Error{Code: CodeN1Unsupported, Detail: err.Error(), Err: err}
-		default:
-			return Event{}, &Error{Code: CodeT0Blocked, Detail: err.Error(), Err: err}
+		// Step 4 covers any known non-completion N2 without a 0xC9/0xD1 new
+		// operation: it is not a completion, not a continuation and not a new
+		// operation, so it must be N2_TYPE_UNSUPPORTED, never step 6
+		// (MISSING_DISCRIMINATOR). Step 6 is reserved for Update requests with
+		// no classifiable N1/N2 at all.
+		if input.N2 != nil || input.N2Type != "" {
+			return Event{}, &Error{Code: CodeN2TypeUnsupported, Detail: input.N2Type}
 		}
+		return Event{}, &Error{Code: CodeMissingDiscriminator, Detail: "no classifiable N1/N2 discriminator"}
 	}
 
 	switch class {
@@ -289,7 +306,8 @@ func normalizeUpdate(input Input, request json.RawMessage, classifier Classifier
 // CONTINUATION_ARTIFACT_MISMATCH.
 func ValidateContinuationArtifacts(payload json.RawMessage, parts []Part) error {
 	var value struct {
-		Discriminator *discriminator `json:"discriminator"`
+		Request       json.RawMessage `json:"request"`
+		Discriminator *discriminator  `json:"discriminator"`
 	}
 	if err := json.Unmarshal(payload, &value); err != nil {
 		return &Error{Code: CodeRequestInvalid, Detail: "continuation payload", Err: err}
@@ -301,6 +319,22 @@ func ValidateContinuationArtifacts(payload json.RawMessage, parts []Part) error 
 	wantN2 := IsContinuationN2Type(value.Discriminator.N2SmInfoType)
 	if !wantN1 && !wantN2 {
 		return &Error{Code: CodeMissingDiscriminator, Detail: "continuation without frozen discriminator"}
+	}
+	// F06 §4.2.4: when request.n2SmInfoType and discriminator.n2SmInfoType are
+	// both present they must be equal; a mismatch is a step-5 conflict, not an
+	// artifact fault. Normalize always derives both from one input, so this is
+	// the defensive contract boundary for future/Host-side payload builders.
+	if wantN2 {
+		requestN2, present, err := requestN2SmInfoType(value.Request)
+		if err != nil {
+			return err
+		}
+		if present && requestN2 != value.Discriminator.N2SmInfoType {
+			return &Error{
+				Code:   CodeConflictingDiscriminator,
+				Detail: "request.n2SmInfoType=" + requestN2 + " discriminator.n2SmInfoType=" + value.Discriminator.N2SmInfoType,
+			}
+		}
 	}
 	if len(parts) == 0 {
 		return &Error{Code: CodeContinuationArtifactMissing}
@@ -327,6 +361,28 @@ func ValidateContinuationArtifacts(payload json.RawMessage, parts []Part) error 
 		return &Error{Code: CodeContinuationArtifactMismatch, Detail: fmt.Sprintf("n1=%d n2=%d", n1Count, n2Count)}
 	}
 	return nil
+}
+
+// requestN2SmInfoType reads request.n2SmInfoType from the verbatim OAS3 request
+// object without rewriting it. present is false when the field is absent; an
+// empty string is reported as present because it still contradicts a
+// non-empty discriminator value.
+func requestN2SmInfoType(request json.RawMessage) (value string, present bool, err error) {
+	if len(request) == 0 {
+		return "", false, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(request, &fields); err != nil || fields == nil {
+		return "", false, &Error{Code: CodeRequestInvalid, Detail: "continuation request is not an object"}
+	}
+	raw, ok := fields["n2SmInfoType"]
+	if !ok {
+		return "", false, nil
+	}
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return "", true, &Error{Code: CodeRequestInvalid, Detail: "request.n2SmInfoType is not a string", Err: err}
+	}
+	return value, true, nil
 }
 
 func partFor(slotName string, part *BinaryPart) Part {

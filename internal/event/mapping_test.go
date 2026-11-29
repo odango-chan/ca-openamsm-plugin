@@ -303,11 +303,83 @@ func TestAC00904CreateWithoutBinaryIsValidAndUpdateNeedsDiscriminator(t *testing
 	if len(create.Parts) != 0 {
 		t.Fatalf("Create without binary reference emitted descriptors: %+v", create.Parts)
 	}
-	if _, err := event.Normalize(event.Input{
+
+	// Tightened assertion (PR #4 review P1-01): a known non-completion N2 with
+	// no 0xC9/0xD1 is F06 §4.2.7 step 4, so the label must be
+	// N2_TYPE_UNSUPPORTED, not step 6 MISSING_DISCRIMINATOR. The exact error
+	// code is asserted, not merely err != nil.
+	_, err = event.Normalize(event.Input{
+		Operation: event.OperationUpdate, SmContextRef: "ref-1", Request: testsupport.UpdateN2ContinuationJSON("PDU_RES_MOD_CFM"),
+		N2: binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2ModResponse), N2Type: "PDU_RES_MOD_CFM",
+	}, nil)
+	var normalizationError *event.Error
+	if !errors.As(err, &normalizationError) || normalizationError.Code != event.CodeN2TypeUnsupported {
+		t.Fatalf("N2-only known non-completion err = %v, want %s", err, event.CodeN2TypeUnsupported)
+	}
+
+	// Step 6 remains for an Update with no classifiable N1/N2 at all.
+	_, err = event.Normalize(event.Input{
 		Operation: event.OperationUpdate, SmContextRef: "ref-1", Request: testsupport.UpdateJSONModify(),
-		N2: binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2ModResponse), N2Type: "PDU_RES_MOD_REQ",
-	}, event.TestDoubleClassifier{}); err == nil {
-		t.Fatalf("Update without a classification path must fail")
+	}, nil)
+	if !errors.As(err, &normalizationError) || normalizationError.Code != event.CodeMissingDiscriminator {
+		t.Fatalf("empty Update err = %v, want %s", err, event.CodeMissingDiscriminator)
+	}
+}
+
+func TestAC00904N2OnlyKnownNonCompletionIsStep4NotStep6(t *testing.T) {
+	// The frozen enum's non-completion values are neither one of the three
+	// continuation completions nor a new-operation classification. With no N1
+	// they must fail at step 4; a nil classifier proves this path needs no NAS
+	// classification.
+	for _, n2Type := range []string{"PDU_RES_MOD_CFM", "PDU_RES_NTY", "PDU_RES_MOD_IND"} {
+		t.Run(n2Type, func(t *testing.T) {
+			_, err := event.Normalize(event.Input{
+				Operation: event.OperationUpdate, SmContextRef: "ref-1",
+				Request: testsupport.UpdateN2ContinuationJSON(n2Type),
+				N2:      binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2ModResponse), N2Type: n2Type,
+			}, nil)
+			var normalizationError *event.Error
+			if !errors.As(err, &normalizationError) || normalizationError.Code != event.CodeN2TypeUnsupported {
+				t.Fatalf("err = %v, want %s", err, event.CodeN2TypeUnsupported)
+			}
+		})
+	}
+}
+
+func TestAC00904Step4N1PrecedesN2(t *testing.T) {
+	// F06 §4.2.7 step 4 lists N1 before N2; when both sides are unsupported the
+	// N1 label must win. Precedence enumerated here is:
+	//   step 4 N1 unsupported > step 4 N2 unsupported > step 6 missing.
+	cases := map[string]struct {
+		n1     []byte
+		n2     string
+		code   string
+		n2Part bool
+	}{
+		"unsupported-n1-and-free-n2":  {n1: []byte{0x2e, 0x05, 0x01, 0xcc}, n2: "PDU_RES_FUTURE_RSP", code: event.CodeN1Unsupported, n2Part: true},
+		"unsupported-n1-and-known-n2": {n1: []byte{0x2e, 0x05, 0x01, 0xcc}, n2: "PDU_RES_MOD_CFM", code: event.CodeN1Unsupported, n2Part: true},
+		"malformed-n1-and-free-n2":    {n1: []byte{0x2e, 0x05}, n2: "PDU_RES_FUTURE_RSP", code: event.CodeN1Malformed, n2Part: true},
+		"malformed-n1-and-missing-n2": {n1: []byte{0x2e, 0x05}, code: event.CodeN1Malformed},
+		"supported-n1-and-free-n2":    {n1: testsupport.N1Modify, n2: "PDU_RES_FUTURE_RSP", code: event.CodeN2TypeUnknown, n2Part: true},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			input := event.Input{
+				Operation: event.OperationUpdate, SmContextRef: "ref-1", Request: testsupport.UpdateJSONModify(),
+				N1: binaryPart("n1SmMsg", slot.MediaTypeNAS, testCase.n1),
+			}
+			if testCase.n2 != "" {
+				input.N2Type = testCase.n2
+			}
+			if testCase.n2Part {
+				input.N2 = binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2ModResponse)
+			}
+			_, err := event.Normalize(input, event.TestDoubleClassifier{})
+			var normalizationError *event.Error
+			if !errors.As(err, &normalizationError) || normalizationError.Code != testCase.code {
+				t.Fatalf("err = %v, want %s", err, testCase.code)
+			}
+		})
 	}
 }
 

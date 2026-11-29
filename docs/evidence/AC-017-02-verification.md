@@ -73,8 +73,8 @@ ok  github.com/odango-chan/ca-openamsm-plugin/internal/staging
 EXIT=0
 ```
 
-- Full suite: **98 top-level test functions, 164 passing test cases (including subtests), 0 failures, 0 skips**.
-- AC-017-02 targeted: `go test ./internal/contract/... ./internal/plugin/... -run AC01702 -count=1` → **9 top-level tests, 40 passing cases** (27 fixture subtests + 4 label-precedence subtests + 9 top-level).
+- Full suite: **109 top-level test functions, 191 passing test cases (including subtests), 0 failures, 0 skips**.
+- AC-017-02 targeted: `go test ./internal/contract/... ./internal/plugin/... -run AC01702 -count=1` → **12 top-level tests, 46 passing cases** (27 fixture subtests + 4 label-precedence subtests + 3 N2-only-negative subtests + 12 top-level).
 - Schema validation uses `github.com/santhosh-tekuri/jsonschema/v6 v6.0.3` against the repository's Draft 2020-12 schemas; no Python `jsonschema` suite exists in this repository, so no pre-existing Python failures are claimed or hidden.
 - `go test ./... -count=1 -race` → PASS.
 - `go vet ./...` → PASS.
@@ -86,7 +86,22 @@ Additional targeted commands:
 go test ./internal/event/... -run AC00904 -count=1
 go test ./internal/manifest/... -run OAP01 -count=1
 go test ./internal/plugin/... -run AC01702 -count=1
+go test ./internal/sbi/... -run AC00902 -count=1
+go test ./internal/plugin/... -run AC00905 -count=1
 ```
+
+### 3.1 PR #4 Round 1 review closure (review comment 7257949572)
+
+| Finding | Fix | Regression evidence |
+|---|---|---|
+| P1-01 N2-only known non-completion returned `REJECT_MISSING_DISCRIMINATOR` | `normalizeUpdate` now separates F06 §4.2.7 step 4 from step 6: only an Update with no classifiable N1/N2 is `MISSING_DISCRIMINATOR`; an N2-only known non-completion is `N2_TYPE_UNSUPPORTED` | `TestAC00904N2OnlyKnownNonCompletionIsStep4NotStep6`, `TestAC00904CreateWithoutBinaryIsValidAndUpdateNeedsDiscriminator` (exact code), `TestAC01702N2OnlyKnownNonCompletionLabelsN2Unsupported` (real SBI parse + label), `TestAC01702N2OnlyKnownNonCompletionRejectedEndToEnd` (HTTP 400 + no Event) |
+| P2-01 JSON `contentId` was normalized like a header | Only the multipart `Content-ID` header is normalized; the JSON token is compared character-for-character (no bracket/space/case folding) | `TestAC00902RejectNonExactJSONContentID` (5 negative cases) |
+| P2-02 multiple `Content-ID` headers on one part were accepted | `Header.Values` length > 1 is a malformed multipart header and fails before binding | `TestAC00902RejectMultipleContentIDHeaders` |
+| P2-03 `request.n2SmInfoType` / `discriminator.n2SmInfoType` equality not enforced at the contract boundary | `ValidateContinuationArtifacts` compares both when present; a mismatch is a step-5 conflict | `TestAC01702RequestAndDiscriminatorN2TypeMustMatch` |
+| P2-04 missing dispatch `deliveryId` still emitted an empty `delivery.result` | Blank `deliveryId` is a dispatch protocol violation terminated before any result frame; the defense-in-depth fallback strips unsafe `error.details`, preserves the real failure code and re-validates | `TestAC00905MissingDeliveryIDFailsBeforeAnyResult`, `TestDeliveryResultPublicationRequiresEchoID`, `TestDeliveryResultFallbackPreservesFailureCode` |
+| P2-05 N1/N2 precedence inside step 4 | N1 classification (and its error) is decided before N2 type classification; precedence is N1 unsupported > N2 unsupported > missing | `TestAC00904Step4N1PrecedesN2` (5 cases), existing `TestAC01702LabelPrecedence/n1-before-n2-in-continuation` |
+
+The design reading confirmed by the reviewer is implemented: `0xC9`/`0xD1` + known non-completion N2 is a valid new `nsmf.update-sm-context`; `0xD4` + known non-completion is `REJECT_UNSUPPORTED_CONTINUATION_N2`; N2-only/no new operation is `REJECT_N2_TYPE_UNSUPPORTED`. The 27-directory §4.2.6 fixture set is unchanged; the new P1 negative case is a non-fixture contract test because §4.2.6 fixes the directory set and count.
 
 ## 4. Non-claims and remaining gates
 

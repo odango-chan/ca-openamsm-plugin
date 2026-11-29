@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -434,6 +435,29 @@ func TestAC00905UnknownChannelAndMissingObligation(t *testing.T) {
 	host.shutdown()
 }
 
+func TestAC00905MissingDeliveryIDFailsBeforeAnyResult(t *testing.T) {
+	// F06 §4.2.2: delivery.result must echo the Host deliveryId. A blank id is a
+	// dispatch protocol violation, so the Plugin terminates before emitting a
+	// delivery.result rather than publishing an empty deliveryId.
+	host := startTestHost(t)
+	messageID := host.newMessageID()
+	host.sendFrame(messageID, "", "delivery.dispatch", map[string]any{
+		"deliveryId":           "",
+		"responseObligationId": "obl-1",
+		"responseChannelId":    "ch-any",
+		"eventType":            "nsmf.create-sm-context",
+		"statusCode":           200,
+		"headers":              map[string]string{},
+		"body":                 json.RawMessage(`{}`),
+		"artifacts":            []any{},
+	})
+	code, _ := host.waitExit(10 * time.Second)
+	if code != 2 {
+		t.Fatalf("exit code = %d stderr=%s", code, host.stderr.String())
+	}
+	host.expectNone("delivery.result", 200*time.Millisecond)
+}
+
 func TestAC00905WrongObligationSecondDispatchFails(t *testing.T) {
 	host := startTestHost(t)
 	frame, ingress, outcome := host.startCreate(t, testsupport.N1Modify, testsupport.N2SetupResponse, nil, testsupport.CreateJSON())
@@ -793,6 +817,34 @@ func TestAC01702N2OnlyContinuationNeedsNoN1Classifier(t *testing.T) {
 	out := <-outcome
 	if out.status != 204 {
 		t.Fatalf("status = %d body=%s", out.status, out.body)
+	}
+	host.shutdown()
+}
+
+func TestAC01702N2OnlyKnownNonCompletionRejectedEndToEnd(t *testing.T) {
+	// P1-01 reachable path: N2-only known non-completion must not publish an
+	// Event and must report step 4 N2_TYPE_UNSUPPORTED, not step 6.
+	host := startTestHost(t)
+	contentType, body := testsupport.Multipart(testsupport.UpdateN2ContinuationJSON("PDU_RES_MOD_CFM"),
+		testsupport.BinaryPart{ContentID: "n2SmInfo", MediaType: testsupport.MediaNGAP, Bytes: testsupport.N2ModResponse},
+	)
+	outcome := host.doAsync(host.newRequest("POST", "/sm-contexts/ref-n2known/modify", contentType, body, nil))
+	host.expectNone("ingress.event", 300*time.Millisecond)
+	out := <-outcome
+	if out.err != nil {
+		t.Fatalf("HTTP outcome: %v stderr=%s", out.err, host.stderr.String())
+	}
+	if out.status != http.StatusBadRequest {
+		t.Fatalf("status = %d body=%s", out.status, out.body)
+	}
+	var diagnostic struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(out.body, &diagnostic); err != nil {
+		t.Fatalf("decode diagnostic: %v body=%s", err, out.body)
+	}
+	if diagnostic.Code != "N2_TYPE_UNSUPPORTED" {
+		t.Fatalf("diagnostic code = %q body=%s", diagnostic.Code, out.body)
 	}
 	host.shutdown()
 }

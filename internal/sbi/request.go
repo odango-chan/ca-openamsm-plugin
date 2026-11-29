@@ -152,6 +152,13 @@ func parseMultipart(body io.Reader, boundary string, maxRequestBytes int64) (jso
 		if err != nil {
 			return nil, nil, &Error{Code: CodeMultipartInvalid, Detail: "multipart: " + err.Error(), Err: err}
 		}
+		// F06 §4.2.6: a part carries at most one Content-ID header. Multiple
+		// headers are a malformed multipart header (step 1), not a resolvable
+		// reference, so they never silently collapse to Header.Get's first value.
+		contentIDHeaders := part.Header.Values("Content-ID")
+		if len(contentIDHeaders) > 1 {
+			return nil, nil, &Error{Code: CodeMultipartInvalid, Detail: "multiple Content-ID headers on one part"}
+		}
 		partType, _, err := mime.ParseMediaType(part.Header.Get("Content-Type"))
 		if err != nil || partType == "" {
 			return nil, nil, &Error{Code: CodeMultipartInvalid, Detail: "part header: " + part.Header.Get("Content-Type")}
@@ -293,8 +300,12 @@ func contentIDReference(fields map[string]json.RawMessage, name string) (*string
 	if err := json.Unmarshal(raw, &reference); err != nil {
 		return nil, &Error{Code: CodeJSONInvalid, Detail: name, Err: err}
 	}
-	contentID := normalizeContentID(reference.ContentID)
-	if contentID == "" {
+	// F06 §4.2.6 only allows the multipart Content-ID *header* to drop one pair
+	// of angle brackets and optional surrounding whitespace. The JSON
+	// contentId is a token and must match the normalized header token
+	// character-for-character: no trim, no case folding, no percent decoding.
+	contentID := reference.ContentID
+	if strings.TrimSpace(contentID) == "" {
 		return nil, &Error{Code: CodeReferenceContentIDMissing, Detail: name}
 	}
 	return &contentID, nil
@@ -312,9 +323,11 @@ func stringField(fields map[string]json.RawMessage, name string) (string, error)
 	return value, nil
 }
 
-// normalizeContentID removes at most one matching pair of angle brackets and
-// the optional surrounding whitespace. It never lower-cases, percent-decodes or
-// otherwise rewrites the peer-supplied token.
+// normalizeContentID is the multipart Content-ID header normalization of F06
+// §4.2.6. It removes at most one matching pair of angle brackets and the
+// optional surrounding whitespace. It is applied to headers only; a JSON
+// contentId is compared to the normalized header token verbatim. It never
+// lower-cases, percent-decodes or otherwise rewrites the peer-supplied token.
 func normalizeContentID(value string) string {
 	value = strings.TrimSpace(value)
 	if len(value) >= 2 && strings.HasPrefix(value, "<") && strings.HasSuffix(value, ">") {

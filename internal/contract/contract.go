@@ -124,7 +124,7 @@ func labelForEvent(code string) string {
 		return LabelMissingDiscriminator
 	case event.CodeN1Malformed, event.CodeN1Unsupported:
 		return LabelN1TypeUnsupported
-	case event.CodeN2TypeMissing, event.CodeN2TypeUnknown:
+	case event.CodeN2TypeMissing, event.CodeN2TypeUnknown, event.CodeN2TypeUnsupported:
 		return LabelN2TypeUnsupported
 	case event.CodeN2TypeWithoutPart:
 		return LabelContentIDMismatch

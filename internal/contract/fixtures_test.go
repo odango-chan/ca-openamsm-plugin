@@ -24,6 +24,7 @@ import (
 	"github.com/odango-chan/ca-openamsm-plugin/internal/manifest"
 	"github.com/odango-chan/ca-openamsm-plugin/internal/sbi"
 	"github.com/odango-chan/ca-openamsm-plugin/internal/slot"
+	"github.com/odango-chan/ca-openamsm-plugin/internal/testsupport"
 )
 
 const (
@@ -652,6 +653,78 @@ func TestAC01702SchemaClosure(t *testing.T) {
 	}
 	if err := contract.ValidateDescriptor([]byte(`{"slot":"n1.request","mediaType":"application/vnd.3gpp.ngap","stagingPath":"x","byteLength":8}`)); err == nil {
 		t.Fatalf("descriptor slot/mediaType mismatch must fail")
+	}
+}
+
+func TestAC01702N2OnlyKnownNonCompletionLabelsN2Unsupported(t *testing.T) {
+	// F06 §4.2.7 step 4 versus step 6: an N2-only known non-completion has a
+	// classifiable N2 (so it is not step 6) but no 0xC9/0xD1 new operation and
+	// no 0xD4 continuation, so it must be REJECT_N2_TYPE_UNSUPPORTED. This is
+	// the negative case for PR #4 review P1-01, driven through the real SBI
+	// parse + Event contract boundary. It is a non-fixture negative case so the
+	// frozen 27-directory §4.2.6 fixture set stays unchanged.
+	for _, n2Type := range []string{"PDU_RES_MOD_CFM", "PDU_RES_NTY", "PDU_RES_MOD_IND"} {
+		t.Run(n2Type, func(t *testing.T) {
+			request := []byte(`{"n2SmInfo":{"contentId":"n2SmInfo"},"n2SmInfoType":"` + n2Type + `"}`)
+			contentType, body := testsupport.Multipart(request,
+				testsupport.BinaryPart{ContentID: "n2SmInfo", MediaType: testsupport.MediaNGAP, Bytes: testsupport.N2ModResponse},
+			)
+			httpRequest, err := http.NewRequest(http.MethodPost, "http://sbi.test/sm-contexts/ref-1/modify", bytes.NewReader(body))
+			if err != nil {
+				t.Fatalf("new request: %v", err)
+			}
+			httpRequest.Header.Set("Content-Type", contentType)
+			parsed, err := sbi.ParseRequest(httpRequest, 1<<20)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			_, err = event.Normalize(parsed, event.TestDoubleClassifier{})
+			if err == nil {
+				t.Fatalf("N2-only known non-completion must be rejected")
+			}
+			if got := contract.LabelOf(err); got != contract.LabelN2TypeUnsupported {
+				t.Fatalf("label = %q, want %q (err=%v)", got, contract.LabelN2TypeUnsupported, err)
+			}
+		})
+	}
+	// Step 6 is still the label when there is no classifiable N1 and no N2.
+	contentType, body := testsupport.Multipart([]byte(`{}`))
+	httpRequest, err := http.NewRequest(http.MethodPost, "http://sbi.test/sm-contexts/ref-1/modify", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	httpRequest.Header.Set("Content-Type", contentType)
+	parsed, err := sbi.ParseRequest(httpRequest, 1<<20)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	_, err = event.Normalize(parsed, event.TestDoubleClassifier{})
+	if got := contract.LabelOf(err); got != contract.LabelMissingDiscriminator {
+		t.Fatalf("empty Update label = %q, want %q (err=%v)", got, contract.LabelMissingDiscriminator, err)
+	}
+}
+
+func TestAC01702RequestAndDiscriminatorN2TypeMustMatch(t *testing.T) {
+	// F06 §4.2.4: request.n2SmInfoType and discriminator.n2SmInfoType must be
+	// equal when both exist. The contract boundary rejects a divergent pair as
+	// a step-5 conflict, not as an artifact mismatch.
+	parts := []event.Part{{Slot: slot.N2Confirmation, MediaType: slot.MediaTypeNGAP, ContentID: "n2"}}
+	mismatch := json.RawMessage(`{"operationId":"UpdateSmContext","smContextRef":"x","request":{"n2SmInfoType":"PDU_RES_SETUP_RSP"},"discriminator":{"n2SmInfoType":"PDU_RES_REL_RSP"}}`)
+	err := contract.ValidateParts(event.TypeContinuation, mismatch, parts)
+	if got := contract.LabelOf(err); got != contract.LabelConflictNewContinuation {
+		t.Fatalf("mismatch label = %q, want %q (err=%v)", got, contract.LabelConflictNewContinuation, err)
+	}
+	missingInRequest := json.RawMessage(`{"operationId":"UpdateSmContext","smContextRef":"x","request":{},"discriminator":{"n2SmInfoType":"PDU_RES_REL_RSP"}}`)
+	if err := contract.ValidateParts(event.TypeContinuation, missingInRequest, parts); err != nil {
+		t.Fatalf("absent request.n2SmInfoType must not be forced: %v", err)
+	}
+	matching := json.RawMessage(`{"operationId":"UpdateSmContext","smContextRef":"x","request":{"n2SmInfoType":"PDU_RES_REL_RSP"},"discriminator":{"n1MessageType":"0xD4","n2SmInfoType":"PDU_RES_REL_RSP"}}`)
+	dualParts := []event.Part{
+		{Slot: slot.N1Confirmation, MediaType: slot.MediaTypeNAS, ContentID: "n1"},
+		{Slot: slot.N2Confirmation, MediaType: slot.MediaTypeNGAP, ContentID: "n2"},
+	}
+	if err := contract.ValidateParts(event.TypeContinuation, matching, dualParts); err != nil {
+		t.Fatalf("matching request/discriminator pair must pass: %v", err)
 	}
 }
 
