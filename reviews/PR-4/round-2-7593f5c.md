@@ -182,5 +182,7 @@
 
 ## 10. Comment
 
-- databaseId: PENDING
-- URL: PENDING
+- databaseId: `7258179902`
+- URL: https://github.com/odango-chan/ca-openamsm-plugin/pull/4#issuecomment-7258179902
+- Author: `odango-chan`；createdAt `2026-11-29T15:33:10Z`；GraphQL/REST 回读时 PR #4 共 2 条 top-level comment（Round 1 `7257949572` 未编辑；本条为 Round 2 新评论）。
+- Artifact commit（本评论链接指向）：`e2a6837b4f75244d72e8d5095ad555955e62a5ae`；本条回填 commit 为后续 artifact-only commit。
