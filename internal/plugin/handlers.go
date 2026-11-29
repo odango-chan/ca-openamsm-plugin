@@ -102,8 +102,22 @@ func (p *Plugin) handleDispatch(frame ipc.Frame) error {
 }
 
 func (p *Plugin) sendResult(correlationID, deliveryID string, result delivery.Result) {
+	payload := result.Payload(deliveryID)
+	if err := payload.Validate(); err != nil {
+		// Defense in depth: never publish a result carrying a forbidden nested
+		// Host identity, even if a future internal Result is constructed wrongly.
+		payload = delivery.ResultPayload{
+			DeliveryID:  deliveryID,
+			Disposition: delivery.DispositionFailed,
+			Error: &delivery.SafeError{
+				Code:      "DELIVERY_RESULT_IDENTITY_REJECTED",
+				Message:   "delivery result with Host identity was rejected",
+				Retryable: false,
+			},
+		}
+	}
 	messageID := p.nextMessageID("d")
-	if err := p.writer.Send(messageID, correlationID, "delivery.result", result.Payload(deliveryID)); err != nil {
+	if err := p.writer.Send(messageID, correlationID, "delivery.result", payload); err != nil {
 		p.logger.Printf("DELIVERY_RESULT_NOT_SENT code=%s", err)
 	}
 }
