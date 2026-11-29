@@ -109,6 +109,20 @@ func TestAC00901RejectProtocolViolations(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+
+	t.Run("production-binary-rejects-test-only-classifier-double", func(t *testing.T) {
+		command := exec.Command(pluginBinary(t), "serve", "--test-only-classifier-double")
+		stderr := &lockedBuffer{}
+		command.Stderr = stderr
+		err := command.Run()
+		exitError, ok := err.(*exec.ExitError)
+		if !ok || exitError.ExitCode() != 2 {
+			t.Fatalf("err = %v", err)
+		}
+		if !strings.Contains(stderr.String(), "unavailable in this production build") {
+			t.Fatalf("stderr = %s", stderr.String())
+		}
+	})
 }
 
 func mustJSON(t *testing.T, value any) []byte {
@@ -434,7 +448,7 @@ func TestAC00905UnknownChannelAndMissingObligation(t *testing.T) {
 	host.shutdown()
 }
 
-func TestAC00905WrongObligationSecondDispatchFails(t *testing.T) {
+func TestAC00905SecondDispatchAfterDeliveryFails(t *testing.T) {
 	host := startTestHost(t)
 	frame, ingress, outcome := host.startCreate(t, testsupport.N1Modify, testsupport.N2SetupResponse, nil, testsupport.CreateJSON())
 	host.ack(frame, "accepted")
@@ -445,10 +459,90 @@ func TestAC00905WrongObligationSecondDispatchFails(t *testing.T) {
 		t.Fatalf("first status = %d", first.status)
 	}
 
+	// The failure is the consumed live channel, not Host obligation authority:
+	// a different obligationId cannot revive a channel that already delivered.
 	secondDispatch := host.dispatch("del-2", "obl-2", ingress, 201, nil, testsupport.Response201Body(), nil)
 	host.expectFailed(secondDispatch, "del-2", "UNKNOWN_RESPONSE_CHANNEL")
 	host.expectNone("delivery.result", 200*time.Millisecond)
 	host.shutdown()
+}
+
+func TestAC00905AckNestedDetailsFailClosed(t *testing.T) {
+	cases := []struct {
+		name        string
+		disposition string
+		details     any
+	}{
+		{
+			name:        "accepted-object",
+			disposition: "accepted",
+			details:     map[string]any{"runId": "run-leak", "responseObligationId": "obl-leak"},
+		},
+		{
+			name:        "rejected-array",
+			disposition: "rejected",
+			details:     []any{map[string]any{"diagnostic": "safe"}, map[string]any{"skillId": "skill-leak"}},
+		},
+		{
+			name:        "duplicate-attached-deep",
+			disposition: "duplicate_attached",
+			details:     map[string]any{"nested": map[string]any{"deeper": []any{map[string]any{"correlationId": "corr-leak"}}}},
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			host := startTestHost(t)
+			frame, ingress, outcome := host.startCreate(t, testsupport.N1Modify, testsupport.N2SetupResponse, nil, testsupport.CreateJSON())
+			host.sendFrame(host.newMessageID(), frame.MessageID, "ingress.ack", map[string]any{
+				"eventId":     ingress.EventID,
+				"disposition": testCase.disposition,
+				"error": map[string]any{
+					"code":      "HOST_DIAGNOSTIC",
+					"message":   "safe",
+					"retryable": false,
+					"details":   testCase.details,
+				},
+			})
+			code, _ := host.waitExit(10 * time.Second)
+			if code != 2 {
+				t.Fatalf("exit code = %d stderr=%s", code, host.stderr.String())
+			}
+			if !strings.Contains(host.stderr.String(), "ACK_ERROR_DETAILS_HOST_IDENTITY") {
+				t.Fatalf("stderr = %s", host.stderr.String())
+			}
+			host.expectNone("delivery.result", 200*time.Millisecond)
+			select {
+			case out := <-outcome:
+				if out.err == nil && out.status < 400 {
+					t.Fatalf("nested leaked ack must not produce a successful response: %d", out.status)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("stream did not terminate")
+			}
+		})
+	}
+}
+
+func TestAC00905MissingDeliveryIDFailsClosed(t *testing.T) {
+	host := startTestHost(t)
+	messageID := host.newMessageID()
+	host.sendFrame(messageID, "", "delivery.dispatch", map[string]any{
+		"responseObligationId": "obl-1",
+		"responseChannelId":    "ch-any",
+		"eventType":            "nsmf.create-sm-context",
+		"statusCode":           200,
+		"headers":              map[string]string{},
+		"body":                 json.RawMessage(`{}`),
+		"artifacts":            []any{},
+	})
+	code, _ := host.waitExit(10 * time.Second)
+	if code != 2 {
+		t.Fatalf("exit code = %d stderr=%s", code, host.stderr.String())
+	}
+	if !strings.Contains(host.stderr.String(), "DELIVERY_ID_MISSING") {
+		t.Fatalf("stderr = %s", host.stderr.String())
+	}
+	host.expectNone("delivery.result", 200*time.Millisecond)
 }
 
 func TestAC00905AckLeakFailsClosed(t *testing.T) {

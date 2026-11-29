@@ -4,9 +4,13 @@
 package delivery
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"io"
+	"sort"
 	"sync"
 	"time"
 )
@@ -26,12 +30,91 @@ const (
 	DispositionUnknown   = "unknown"
 )
 
-// SafeError is the IPC error object. Details carries only safe diagnostics.
+// SafeError is the IPC error object. Details carries only safe diagnostics and
+// is recursively scanned before use: a Host identity key at any nesting depth
+// (including inside arrays) fails the frame closed.
 type SafeError struct {
 	Code      string          `json:"code"`
 	Message   string          `json:"message"`
 	Retryable bool            `json:"retryable"`
 	Details   json.RawMessage `json:"details,omitempty"`
+}
+
+// HostIdentityKeys are the Host-owned identity field names that may never
+// appear in a Plugin-bound payload, including nested error.details objects.
+var HostIdentityKeys = []string{
+	"runId",
+	"skillId",
+	"artifactRef",
+	"responseObligationId",
+	"deliveryId",
+	"responseChannelId",
+	"correlationId",
+}
+
+// HostIdentityError reports the first banned key found in arbitrary JSON.
+type HostIdentityError struct{ Key string }
+
+func (e *HostIdentityError) Error() string { return "Host identity key " + e.Key }
+
+// ValidateNoHostIdentity recursively scans arbitrary JSON for a Host identity
+// key. Objects and arrays at any depth are inspected; malformed JSON fails
+// closed. A nil/empty or JSON null value has nothing to scan.
+func ValidateNoHostIdentity(raw json.RawMessage) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(trimmed))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return fmt.Errorf("invalid details JSON: %w", err)
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return fmt.Errorf("trailing data after details JSON")
+	}
+	if key, found := findHostIdentity(value); found {
+		return &HostIdentityError{Key: key}
+	}
+	return nil
+}
+
+func findHostIdentity(value any) (string, bool) {
+	switch typed := value.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			if isHostIdentityKey(key) {
+				return key, true
+			}
+		}
+		for _, key := range keys {
+			if found, ok := findHostIdentity(typed[key]); ok {
+				return found, true
+			}
+		}
+	case []any:
+		for _, item := range typed {
+			if key, found := findHostIdentity(item); found {
+				return key, true
+			}
+		}
+	}
+	return "", false
+}
+
+func isHostIdentityKey(key string) bool {
+	for _, banned := range HostIdentityKeys {
+		if key == banned {
+			return true
+		}
+	}
+	return false
 }
 
 // Ack is the closed ingress.ack payload. The struct defines the allowlist: any

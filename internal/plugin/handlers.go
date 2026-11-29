@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/odango-chan/ca-openamsm-plugin/internal/delivery"
@@ -9,12 +10,23 @@ import (
 )
 
 // handleAck enforces the closed ingress.ack allowlist. Any Host identity field
-// (runId, skillId, artifactRef, responseObligationId, deliveryId) fails strict
-// decoding and therefore terminates the process as a protocol violation.
+// (runId, skillId, artifactRef, responseObligationId, deliveryId,
+// responseChannelId, correlationId) fails strict decoding at the top level and
+// is recursively rejected in nested error.details, so the process terminates as
+// a protocol violation without delivering the ACK.
 func (p *Plugin) handleAck(frame ipc.Frame) error {
 	ack, err := ipc.DecodePayload[delivery.Ack](frame.Payload)
 	if err != nil {
 		return err
+	}
+	if ack.Error != nil {
+		if err := delivery.ValidateNoHostIdentity(ack.Error.Details); err != nil {
+			var identity *delivery.HostIdentityError
+			if errors.As(err, &identity) {
+				return p.violation("ACK_ERROR_DETAILS_HOST_IDENTITY", identity.Key)
+			}
+			return p.violation("ACK_ERROR_DETAILS_INVALID", frame.Type)
+		}
 	}
 	if frame.CorrelationID == "" {
 		return p.violation("ACK_CORRELATION_MISSING", frame.Type)
@@ -46,9 +58,6 @@ type dispatchFailure struct {
 }
 
 func validateDispatch(dispatch delivery.Dispatch) *dispatchFailure {
-	if dispatch.DeliveryID == "" {
-		return &dispatchFailure{code: "DELIVERY_ID_MISSING", message: "deliveryId is required"}
-	}
 	if dispatch.ResponseObligationID == "" {
 		return &dispatchFailure{code: "RESPONSE_OBLIGATION_MISSING", message: "responseObligationId is required"}
 	}
@@ -79,6 +88,11 @@ func (p *Plugin) handleDispatch(frame ipc.Frame) error {
 	dispatch, err := ipc.DecodePayload[delivery.Dispatch](frame.Payload)
 	if err != nil {
 		return err
+	}
+	// delivery.result must echo the Host-provided deliveryId. A dispatch without
+	// one is a protocol violation: do not emit an empty-ID result.
+	if dispatch.DeliveryID == "" {
+		return p.violation("DELIVERY_ID_MISSING", frame.Type)
 	}
 	if failure := validateDispatch(dispatch); failure != nil {
 		p.sendResult(frame.MessageID, dispatch.DeliveryID, delivery.Failed(failure.code, failure.message))

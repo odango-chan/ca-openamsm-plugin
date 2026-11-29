@@ -40,10 +40,6 @@ func TestOAP01ManifestConformance(t *testing.T) {
 	if pkg.Protocol != manifest.IPCVersion {
 		t.Fatalf("protocol = %q", pkg.Protocol)
 	}
-	if pkg.ToolsInterfacePackage != "" {
-		t.Fatalf("event/delivery plugin must not declare tools")
-	}
-
 	declared := append([]string(nil), pkg.Extensions...)
 	expected := append([]string(nil), plugin.DefaultManifest.Extensions...)
 	sort.Strings(declared)
@@ -174,6 +170,19 @@ func TestOAP01SchemaOperationIDsAndDiscriminators(t *testing.T) {
 	}
 	if got := len(pkg.Events[0].Input); got != 3 {
 		t.Fatalf("create input slots = %d", got)
+	}
+}
+
+func TestOAP01RejectUnsupportedToolsExtension(t *testing.T) {
+	manifestText := replaceOnce(baseManifest(), "extensions:\n", "extensions:\n  tools:\n    interfacePackage: example.tools\n")
+	root := writePackage(t, manifestText, nil)
+	_, err := manifest.Load(root)
+	if err == nil {
+		t.Fatalf("tools extension must be rejected")
+	}
+	var manifestErr *manifest.Error
+	if !errors.As(err, &manifestErr) || manifestErr.Code != manifest.CodeExtensionUnknown {
+		t.Fatalf("err = %v, want %s", err, manifest.CodeExtensionUnknown)
 	}
 }
 

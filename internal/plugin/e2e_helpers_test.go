@@ -32,34 +32,52 @@ var (
 	buildOnce   sync.Once
 	builtBinary string
 	buildErr    error
+
+	doubleBuildOnce   sync.Once
+	doubleBuiltBinary string
+	doubleBuildErr    error
 )
 
 func pluginBinary(t *testing.T) string {
 	t.Helper()
-	buildOnce.Do(func() {
+	return buildPluginBinary(t, &buildOnce, &builtBinary, &buildErr)
+}
+
+// pluginDoubleBinary builds the explicit test-only classifier binary. The
+// production binary built by pluginBinary rejects the flag.
+func pluginDoubleBinary(t *testing.T) string {
+	t.Helper()
+	return buildPluginBinary(t, &doubleBuildOnce, &doubleBuiltBinary, &doubleBuildErr, "-tags", "testonlyclassifier")
+}
+
+func buildPluginBinary(t *testing.T, once *sync.Once, target *string, targetErr *error, extraArgs ...string) string {
+	t.Helper()
+	once.Do(func() {
 		directory, err := os.MkdirTemp("", "openamsm-plugin-build")
 		if err != nil {
-			buildErr = err
+			*targetErr = err
 			return
 		}
 		name := "ca-openamsm-plugin"
 		if runtime.GOOS == "windows" {
 			name += ".exe"
 		}
-		target := filepath.Join(directory, name)
-		command := exec.Command("go", "build", "-trimpath", "-o", target, "./cmd/openamsm-plugin")
+		outputPath := filepath.Join(directory, name)
+		args := append([]string{"build", "-trimpath"}, extraArgs...)
+		args = append(args, "-o", outputPath, "./cmd/openamsm-plugin")
+		command := exec.Command("go", args...)
 		command.Dir = "../.."
 		output, err := command.CombinedOutput()
 		if err != nil {
-			buildErr = fmt.Errorf("go build: %v: %s", err, output)
+			*targetErr = fmt.Errorf("go build: %v: %s", err, output)
 			return
 		}
-		builtBinary = target
+		*target = outputPath
 	})
-	if buildErr != nil {
-		t.Fatalf("plugin build failed: %v", buildErr)
+	if *targetErr != nil {
+		t.Fatalf("plugin build failed: %v", *targetErr)
 	}
-	return builtBinary
+	return *target
 }
 
 type lockedBuffer struct {
@@ -107,6 +125,12 @@ func freePort(t *testing.T) int {
 func startTestHost(t *testing.T, extraArgs ...string) *testHost {
 	t.Helper()
 	executable := pluginBinary(t)
+	for _, argument := range extraArgs {
+		if argument == "--test-only-classifier-double" {
+			executable = pluginDoubleBinary(t)
+			break
+		}
+	}
 	port := freePort(t)
 	inbound := t.TempDir()
 	outbound := t.TempDir()

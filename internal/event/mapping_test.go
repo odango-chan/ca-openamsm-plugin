@@ -3,6 +3,8 @@ package event_test
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/odango-chan/ca-openamsm-plugin/internal/event"
@@ -400,7 +402,7 @@ func TestAC00904PayloadHasNoHostOrSkillIdentity(t *testing.T) {
 	}
 }
 
-func TestAC00904RequestPreservedByteIdentical(t *testing.T) {
+func TestAC00904RequestPreservedByteIdenticalForCompactFixture(t *testing.T) {
 	request := []byte(`{"requestType":"INITIAL_REQUEST","pduSessionId":7,"unknownFutureField":{"nested":[1,2,3]},"n1SmMsg":{"contentId":"n1"}}`)
 	normalized, err := event.Normalize(event.Input{
 		Operation: event.OperationCreate, Request: request,
@@ -412,6 +414,38 @@ func TestAC00904RequestPreservedByteIdentical(t *testing.T) {
 	fields := payloadFields(t, normalized.Payload)
 	if string(fields["request"]) != string(request) {
 		t.Fatalf("request rewritten: %s", fields["request"])
+	}
+}
+
+func TestAC00904RequestFieldNamesAndValuesSurviveJSONNormalization(t *testing.T) {
+	// The Plugin wraps the request in its own Event JSON, so submission bytes are
+	// not preserved: encoding/json compacts insignificant whitespace and
+	// HTML-escapes &, < and >. Field names, values, order and unknown/future
+	// fields must still survive semantically.
+	request := []byte("{\n  \"supi\": \"imsi-1&2<3>\",\n  \"pduSessionId\": 7,\n  \"unknownFutureField\": {\"nested\": [1, 2, 3]},\n  \"n1SmMsg\": {\"contentId\": \"n1\"}\n}")
+	normalized, err := event.Normalize(event.Input{
+		Operation: event.OperationCreate, Request: request,
+		N1: binaryPart("n1", slot.MediaTypeNAS, testsupport.N1Modify),
+	}, nil)
+	if err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	emitted := payloadFields(t, normalized.Payload)["request"]
+	var originalValue, emittedValue any
+	if err := json.Unmarshal(request, &originalValue); err != nil {
+		t.Fatalf("unmarshal original: %v", err)
+	}
+	if err := json.Unmarshal(emitted, &emittedValue); err != nil {
+		t.Fatalf("unmarshal emitted: %v", err)
+	}
+	if !reflect.DeepEqual(originalValue, emittedValue) {
+		t.Fatalf("request field names/values changed: %s", emitted)
+	}
+	if string(emitted) == string(request) {
+		t.Fatalf("expected JSON normalization to compact/escape this fixture")
+	}
+	if !strings.Contains(string(emitted), `\u0026`) {
+		t.Fatalf("expected HTML escaping in emitted request: %s", emitted)
 	}
 }
 
