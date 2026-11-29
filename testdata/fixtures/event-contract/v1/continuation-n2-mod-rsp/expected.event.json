@@ -1,0 +1,24 @@
+{
+  "eventType": "nsmf.update-sm-context.continuation",
+  "payload": {
+    "operationId": "UpdateSmContext",
+    "smContextRef": "ref-fixture-1",
+    "request": {
+      "n2SmInfo": {
+        "contentId": "n2SmInfo"
+      },
+      "n2SmInfoType": "PDU_RES_MOD_RSP"
+    },
+    "discriminator": {
+      "n2SmInfoType": "PDU_RES_MOD_RSP"
+    }
+  },
+  "artifacts": [
+    {
+      "slot": "n2.confirmation",
+      "mediaType": "application/vnd.3gpp.ngap",
+      "contentId": "n2SmInfo",
+      "byteLength": 7
+    }
+  ]
+}

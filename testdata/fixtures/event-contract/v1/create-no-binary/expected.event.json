@@ -1,0 +1,13 @@
+{
+  "eventType": "nsmf.create-sm-context",
+  "payload": {
+    "operationId": "PostSmContexts",
+    "request": {
+      "supi": "imsi-001010000000001",
+      "pduSessionId": 6,
+      "dnn": "internet",
+      "requestType": "INITIAL_REQUEST"
+    }
+  },
+  "artifacts": []
+}

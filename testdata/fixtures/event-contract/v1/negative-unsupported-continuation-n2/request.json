@@ -1,0 +1,9 @@
+{
+  "n1SmMsg": {
+    "contentId": "n1SmMsg"
+  },
+  "n2SmInfo": {
+    "contentId": "n2SmInfo"
+  },
+  "n2SmInfoType": "PDU_RES_MOD_CFM"
+}

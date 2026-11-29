@@ -8,11 +8,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"sort"
 	"sync"
 	"time"
+
+	"github.com/odango-chan/ca-openamsm-plugin/internal/identity"
 )
 
 // Ack dispositions from IPC v1alpha1.
@@ -40,26 +42,16 @@ type SafeError struct {
 	Details   json.RawMessage `json:"details,omitempty"`
 }
 
-// HostIdentityKeys are the Host-owned identity field names that may never
-// appear in a Plugin-bound payload, including nested error.details objects.
-var HostIdentityKeys = []string{
-	"runId",
-	"skillId",
-	"artifactRef",
-	"responseObligationId",
-	"deliveryId",
-	"responseChannelId",
-	"correlationId",
-}
-
 // HostIdentityError reports the first banned key found in arbitrary JSON.
 type HostIdentityError struct{ Key string }
 
 func (e *HostIdentityError) Error() string { return "Host identity key " + e.Key }
 
 // ValidateNoHostIdentity recursively scans arbitrary JSON for a Host identity
-// key. Objects and arrays at any depth are inspected; malformed JSON fails
-// closed. A nil/empty or JSON null value has nothing to scan.
+// key. Objects and arrays at any depth are inspected; malformed or trailing
+// JSON fails closed. A nil/empty or JSON null value has nothing to scan. The
+// closed key set and the recursion live in internal/identity so the payload,
+// descriptor, ack and result boundaries share one list and one scanner.
 func ValidateNoHostIdentity(raw json.RawMessage) error {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
@@ -74,47 +66,10 @@ func ValidateNoHostIdentity(raw json.RawMessage) error {
 	if _, err := decoder.Token(); err != io.EOF {
 		return fmt.Errorf("trailing data after details JSON")
 	}
-	if key, found := findHostIdentity(value); found {
+	if key := identity.Find(value); key != "" {
 		return &HostIdentityError{Key: key}
 	}
 	return nil
-}
-
-func findHostIdentity(value any) (string, bool) {
-	switch typed := value.(type) {
-	case map[string]any:
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			if isHostIdentityKey(key) {
-				return key, true
-			}
-		}
-		for _, key := range keys {
-			if found, ok := findHostIdentity(typed[key]); ok {
-				return found, true
-			}
-		}
-	case []any:
-		for _, item := range typed {
-			if key, found := findHostIdentity(item); found {
-				return key, true
-			}
-		}
-	}
-	return "", false
-}
-
-func isHostIdentityKey(key string) bool {
-	for _, banned := range HostIdentityKeys {
-		if key == banned {
-			return true
-		}
-	}
-	return false
 }
 
 // Ack is the closed ingress.ack payload. The struct defines the allowlist: any
@@ -126,6 +81,17 @@ type Ack struct {
 	Error       *SafeError `json:"error,omitempty"`
 }
 
+// Errors reported by the closed ingress.ack and delivery.result allowlists.
+var (
+	// ErrHostIdentityLeak reports a forbidden Host identity key nested inside a
+	// safe-error details object.
+	ErrHostIdentityLeak = errors.New("forbidden Host identity key")
+	// ErrMissingAckEventID reports an ingress.ack without eventId.
+	ErrMissingAckEventID = errors.New("eventId is required")
+	// ErrInvalidAckDisposition reports a disposition outside the frozen set.
+	ErrInvalidAckDisposition = errors.New("invalid ack disposition")
+)
+
 // ValidAckDisposition reports whether the value belongs to the frozen set.
 func ValidAckDisposition(value string) bool {
 	switch value {
@@ -133,6 +99,36 @@ func ValidAckDisposition(value string) bool {
 		return true
 	}
 	return false
+}
+
+// Validate enforces the closed ingress.ack allowlist. Top-level Host identity
+// keys already fail strict IPC decoding; this method additionally rejects a
+// forbidden key nested at any depth inside error.details.
+func (a Ack) Validate() error {
+	if a.EventID == "" {
+		return ErrMissingAckEventID
+	}
+	if !ValidAckDisposition(a.Disposition) {
+		return ErrInvalidAckDisposition
+	}
+	return a.Error.Validate()
+}
+
+// Validate rejects a forbidden Host identity key nested anywhere in the
+// free-form details, and fails closed when the details JSON is malformed.
+func (e *SafeError) Validate() error {
+	if e == nil {
+		return nil
+	}
+	err := ValidateNoHostIdentity(e.Details)
+	if err == nil {
+		return nil
+	}
+	var identityError *HostIdentityError
+	if errors.As(err, &identityError) {
+		return errors.Join(ErrHostIdentityLeak, err)
+	}
+	return err
 }
 
 // OutboundArtifact is one Host-staged delivery output descriptor.
@@ -186,6 +182,23 @@ type ResultPayload struct {
 // Payload projects a Result for the IPC frame.
 func (r Result) Payload(deliveryID string) ResultPayload {
 	return ResultPayload{DeliveryID: deliveryID, Disposition: r.Disposition, StatusCode: r.StatusCode, Error: r.Error}
+}
+
+// Validate enforces the delivery.result allowlist. deliveryId must be echoed;
+// every other Host identity key, including a nested details key, is forbidden.
+func (p ResultPayload) Validate() error {
+	if p.DeliveryID == "" {
+		return errors.New("deliveryId is required")
+	}
+	switch p.Disposition {
+	case DispositionDelivered, DispositionFailed, DispositionUnknown:
+	default:
+		return errors.New("invalid delivery disposition")
+	}
+	if p.Error != nil {
+		return p.Error.Validate()
+	}
+	return nil
 }
 
 // Waiter is the in-memory response waiter for one live HTTP/2 stream.

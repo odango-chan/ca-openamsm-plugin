@@ -1,0 +1,33 @@
+{
+  "eventType": "nsmf.update-sm-context",
+  "payload": {
+    "operationId": "UpdateSmContext",
+    "smContextRef": "ref-fixture-1",
+    "request": {
+      "n1SmMsg": {
+        "contentId": "n1SmMsg"
+      },
+      "n2SmInfo": {
+        "contentId": "n2SmInfo"
+      },
+      "n2SmInfoType": "PDU_RES_MOD_REQ"
+    },
+    "discriminator": {
+      "n1MessageType": "0xC9"
+    }
+  },
+  "artifacts": [
+    {
+      "slot": "n1.request",
+      "mediaType": "application/vnd.3gpp.5gnas",
+      "contentId": "n1SmMsg",
+      "byteLength": 8
+    },
+    {
+      "slot": "n2.request",
+      "mediaType": "application/vnd.3gpp.ngap",
+      "contentId": "n2SmInfo",
+      "byteLength": 7
+    }
+  ]
+}

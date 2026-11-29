@@ -20,7 +20,7 @@ extensions:
           input:
             - slot: n1.request
               mediaType: application/vnd.3gpp.5gnas
-              required: true
+              required: false
             - slot: n2.request
               mediaType: application/vnd.3gpp.ngap
               required: false

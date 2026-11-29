@@ -2,16 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:connectionagent:plugin:openamsm:event:nsmf.update-sm-context",
   "title": "nsmf.update-sm-context payload",
-  "description": "Normalized F06 §4.1 payload for UpdateSmContext carrying a new Modify (0xC9) or UE-requested Release (0xD1).",
+  "description": "Normalized F06 v0.3.18 §4.2.2/§4.2.3 payload for UpdateSmContext carrying a new Modify (0xC9) or UE-requested Release (0xD1). The wrapper and discriminator are closed. n2SmInfoType stays inside the verbatim request object and is not copied into the new-operation discriminator; n2.request and n2Ext1.request are optional artifact descriptors selected by the actual JSON references.",
   "type": "object",
   "additionalProperties": false,
   "required": ["operationId", "smContextRef", "request", "discriminator"],
   "properties": {
     "operationId": { "const": "UpdateSmContext" },
-    "smContextRef": { "type": "string", "minLength": 1 },
+    "smContextRef": {
+      "type": "string",
+      "minLength": 1,
+      "description": "UpdateSmContext path parameter; never guessed from the body."
+    },
     "request": {
       "type": "object",
-      "description": "Verbatim SmContextUpdateData JSON object from the fixed TS 29.502 V19.5.0 OpenAPI source.",
+      "description": "Verbatim SmContextUpdateData JSON object from the fixed TS 29.502 V19.5.0 OpenAPI source. This object stays open: legitimate unknown/future OAS3 fields are preserved byte-for-byte.",
       "additionalProperties": true
     },
     "discriminator": {

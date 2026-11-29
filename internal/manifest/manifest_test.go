@@ -68,7 +68,7 @@ func TestOAP01ManifestConformance(t *testing.T) {
 		slots    []string
 		required []bool
 	}{
-		event.TypeCreate:       {slots: []string{slot.N1Request, slot.N2Request, slot.N2Ext1Request}, required: []bool{true, false, false}},
+		event.TypeCreate:       {slots: []string{slot.N1Request, slot.N2Request, slot.N2Ext1Request}, required: []bool{false, false, false}},
 		event.TypeUpdate:       {slots: []string{slot.N1Request, slot.N2Request, slot.N2Ext1Request}, required: []bool{true, false, false}},
 		event.TypeContinuation: {slots: []string{slot.N1Confirmation, slot.N2Confirmation}, required: []bool{false, false}},
 	}

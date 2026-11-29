@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:connectionagent:plugin:openamsm:event:nsmf.create-sm-context",
   "title": "nsmf.create-sm-context payload",
-  "description": "Normalized F06 §4.1 payload for PostSmContexts. request preserves the original SmContextCreateData JSON object; the Plugin does not add defaults or remove fields.",
+  "description": "Normalized F06 v0.3.18 §4.2.2 payload for PostSmContexts. The wrapper is closed to operationId and the verbatim SmContextCreateData request object; Create has no NAS operation discriminator, and smContextRef/discriminator must be absent. The Plugin adds no defaults, removes no fields and injects no Host identity.",
   "type": "object",
   "additionalProperties": false,
   "required": ["operationId", "request"],
@@ -10,7 +10,7 @@
     "operationId": { "const": "PostSmContexts" },
     "request": {
       "type": "object",
-      "description": "Verbatim SmContextCreateData JSON object from the fixed TS 29.502 V19.5.0 OpenAPI source.",
+      "description": "Verbatim SmContextCreateData JSON object from the fixed TS 29.502 V19.5.0 OpenAPI source. This object stays open: legitimate unknown/future OAS3 fields are preserved byte-for-byte.",
       "additionalProperties": true
     }
   }
