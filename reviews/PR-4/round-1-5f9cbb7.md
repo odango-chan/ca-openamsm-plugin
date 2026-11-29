@@ -189,5 +189,6 @@ parts       = n2SmInfo.bin (application/vnd.3gpp.ngap)
 
 ## Comment
 
-- databaseId: （待 GraphQL 回读后追加）
-- URL: （待 GraphQL 回读后追加）
+- databaseId: `7257949572`
+- URL: https://github.com/odango-chan/ca-openamsm-plugin/pull/4#issuecomment-7257949572
+- Author: `odango-chan`；createdAt `2026-11-29T15:15:47Z`；GraphQL 回读时 PR #4 仅此 1 条 comment，未编辑既有评论或 PR body。
