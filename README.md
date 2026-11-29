@@ -14,7 +14,7 @@ Independent Go Event/Delivery Plugin for OpenAMSM SBI protocol ingress and respo
 |---|---|
 | Go module implementation | IMPLEMENTED on the implementation branch |
 | AC-009-01/02/03/05/06 module tests | PASS — see [AC evidence](docs/evidence/AC-009-verification.md) |
-| AC-009-04 Event mapping / Schema / test-double | PASS (test-double mapping only) |
+| AC-009-04 Event mapping / Schema / test-double | PASS (test-double mapping only; flag exists only in `-tags testonlyclassifier` builds) |
 | AC-009-04 production T0 classifier API binding | **BLOCKED_EXTERNAL_INPUT** — `ca-client-tools#44` has not published the narrow 5GSM classifier API |
 | Next Python Host / ArtifactStore / Channel | NOT_IMPLEMENTED in Next (SR-010) — module tests use a test Host only |
 | Real Create → Modify → UE-requested Release E2E | **NOT_RUN** — SR-011 |
@@ -89,7 +89,7 @@ The module tests use a real test Host (spawns the built binary and speaks IPC v1
 - `tlsCertFile`/`tlsKeyFile` enable HTTP/2 over TLS. Without them the listener is plaintext h2c (prior knowledge), with no HTTP/1.1 fallback.
 - `host.initialize.payload.artifactStaging.inboundDirectory` / `outboundDirectory` are created and owned by the Host. The Plugin writes inbound files only and reads the exact outbound files named by the current dispatch.
 
-`--test-only-classifier-double` exists only so module tests can exercise Update mapping. It is not the manifest argv and must never be used in a production report; production `UpdateSmContext` classification remains `BLOCKED_EXTERNAL_INPUT` until `ca-client-tools#44` publishes and pins the exact API.
+`--test-only-classifier-double` exists only so module tests can exercise Update mapping. It is compiled only into an explicit `-tags testonlyclassifier` test build; the production binary rejects the flag with exit 2. It is never the manifest argv and must never be used in a production report; production `UpdateSmContext` classification remains `BLOCKED_EXTERNAL_INPUT` until `ca-client-tools#44` publishes and pins the exact API.
 
 ## Artifact slots
 
@@ -103,7 +103,9 @@ The module tests use a real test Host (spawns the built binary and speaks IPC v1
 | `n1.response` | Outbound | `application/vnd.3gpp.5gnas` |
 | `n2.response` | Outbound | `application/vnd.3gpp.ngap` |
 
-`n2Ext1.request` completes the F06 §4.1 `n2SmInfoExt1.contentId` mapping (P2-01). Create and Update declare it optional; Update also declares the optional `n2.request`. A continuation Ext1 slot has no frozen contract and is **NOT_RUN** — the ingress fails closed with `N2_EXT1_CONTINUATION_UNSPECIFIED` rather than guessing a slot or silently dropping bytes.
+`n2Ext1.request` completes the F06 §4.1 `n2SmInfoExt1.contentId` mapping. Create and Update declare it optional; Update also declares the optional `n2.request`. A continuation Ext1 slot has no frozen contract and is **NOT_RUN** — the ingress fails closed with `N2_EXT1_CONTINUATION_UNSPECIFIED` rather than guessing a slot or silently dropping bytes.
 
 Documents: [architecture](docs/architecture.md) · [implementation notes](docs/implementation.md) · [acceptance](docs/acceptance.md) · [module AC evidence](docs/evidence/AC-009-verification.md)
 **Snapshot distinction (2026-11-28):** the tested module code and its original design/source pins remain recorded unchanged in [AC-009 evidence](docs/evidence/AC-009-verification.md). The updated PR #1 design adds the Next F05 v0.4.13 / F06 v0.3.9 / IPC v0.2.8 boundaries; its inclusion as a merge parent does not retroactively qualify code for Next Host, production classifier or real 5GC E2E.
+
+**Round-1 review fix (2026-11-30):** PR #3 review `7258509547` P1-01 (nested ACK `error.details` Host identities) and related P2-02/03/04/05/07/08 are fixed at tested source `f9b4227`; P2-01 (Create requiredness) and P2-06 (serial dispatch) remain documented follow-ups. The Host three-way obligation identity, production T0 classifier and real Next/OpenAMSM E2E remain NOT_RUN/BLOCKED. See [AC-009 evidence](docs/evidence/AC-009-verification.md).
