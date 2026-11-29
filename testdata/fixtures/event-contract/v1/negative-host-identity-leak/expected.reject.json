@@ -1,0 +1,4 @@
+{
+  "emitsEvent": false,
+  "label": "REJECT_HOST_IDENTITY_LEAK"
+}

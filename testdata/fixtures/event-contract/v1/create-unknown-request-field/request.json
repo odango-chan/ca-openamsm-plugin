@@ -1,0 +1,22 @@
+{
+  "supi": "imsi-001010000000001",
+  "pduSessionId": 5,
+  "dnn": "internet",
+  "requestType": "INITIAL_REQUEST",
+  "servingNfId": "4947a4e1-1111-2222-3333-444455556666",
+  "n1SmMsg": {
+    "contentId": "n1SmMsg"
+  },
+  "n2SmInfo": {
+    "contentId": "n2SmInfo"
+  },
+  "n2SmInfoType": "PDU_RES_SETUP_REQ",
+  "futureOpenApiField": {
+    "nested": [
+      1,
+      2,
+      3
+    ],
+    "enabled": true
+  }
+}

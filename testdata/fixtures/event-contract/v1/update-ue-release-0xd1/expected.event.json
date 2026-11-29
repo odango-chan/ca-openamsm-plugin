@@ -1,0 +1,23 @@
+{
+  "eventType": "nsmf.update-sm-context",
+  "payload": {
+    "operationId": "UpdateSmContext",
+    "smContextRef": "ref-fixture-1",
+    "request": {
+      "n1SmMsg": {
+        "contentId": "n1SmMsg"
+      }
+    },
+    "discriminator": {
+      "n1MessageType": "0xD1"
+    }
+  },
+  "artifacts": [
+    {
+      "slot": "n1.request",
+      "mediaType": "application/vnd.3gpp.5gnas",
+      "contentId": "n1SmMsg",
+      "byteLength": 6
+    }
+  ]
+}

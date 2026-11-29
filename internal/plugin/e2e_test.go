@@ -704,3 +704,122 @@ func TestAC00901ShutdownWithLiveIngress(t *testing.T) {
 		t.Fatalf("in-flight stream did not terminate")
 	}
 }
+
+func TestAC01702DualContinuationPublishesOneEvent(t *testing.T) {
+	host := startTestHost(t, "--test-only-classifier-double")
+	requestJSON := []byte(`{"n1SmMsg":{"contentId":"n1SmMsg"},"n2SmInfo":{"contentId":"n2SmInfo"},"n2SmInfoType":"PDU_RES_REL_RSP"}`)
+	contentType, body := testsupport.Multipart(requestJSON,
+		testsupport.BinaryPart{ContentID: "n1SmMsg", MediaType: testsupport.MediaNAS, Bytes: testsupport.N1ReleaseComplete},
+		testsupport.BinaryPart{ContentID: "n2SmInfo", MediaType: testsupport.MediaNGAP, Bytes: testsupport.N2RelResponse},
+	)
+	outcome := host.doAsync(host.newRequest("POST", "/sm-contexts/ref-dual/modify", contentType, body, nil))
+	frame := host.expect("ingress.event", 15*time.Second)
+	ingress := decodeIngress(t, frame)
+	if ingress.EventType != "nsmf.update-sm-context.continuation" {
+		t.Fatalf("eventType = %q", ingress.EventType)
+	}
+	var payload struct {
+		OperationID   string          `json:"operationId"`
+		SmContextRef  string          `json:"smContextRef"`
+		Request       json.RawMessage `json:"request"`
+		Discriminator struct {
+			N1MessageType string `json:"n1MessageType"`
+			N2SmInfoType  string `json:"n2SmInfoType"`
+		} `json:"discriminator"`
+	}
+	host.decode(ingress.Payload, &payload)
+	if payload.OperationID != "UpdateSmContext" || payload.SmContextRef != "ref-dual" {
+		t.Fatalf("payload identity = %+v", payload)
+	}
+	if payload.Discriminator.N1MessageType != "0xD4" || payload.Discriminator.N2SmInfoType != "PDU_RES_REL_RSP" {
+		t.Fatalf("dual discriminator = %+v", payload.Discriminator)
+	}
+	if len(ingress.Artifacts) != 2 {
+		t.Fatalf("dual continuation artifacts = %+v", ingress.Artifacts)
+	}
+	expected := []struct {
+		slot      string
+		mediaType string
+		contentID string
+		bytes     []byte
+	}{
+		{slot: slot.N1Confirmation, mediaType: slot.MediaTypeNAS, contentID: "n1SmMsg", bytes: testsupport.N1ReleaseComplete},
+		{slot: slot.N2Confirmation, mediaType: slot.MediaTypeNGAP, contentID: "n2SmInfo", bytes: testsupport.N2RelResponse},
+	}
+	for index, want := range expected {
+		artifact := ingress.Artifacts[index]
+		if artifact.Slot != want.slot || artifact.MediaType != want.mediaType || artifact.ContentID != want.contentID {
+			t.Fatalf("artifact[%d] = %+v", index, artifact)
+		}
+		if artifact.ByteLength != int64(len(want.bytes)) {
+			t.Fatalf("artifact[%d].byteLength = %d", index, artifact.ByteLength)
+		}
+		if staged := host.readStaged(t, artifact.StagingPath); !bytes.Equal(staged, want.bytes) {
+			t.Fatalf("artifact[%d] staged bytes differ", index)
+		}
+	}
+	if strings.Contains(string(frame.Payload), "artifactRef") || strings.Contains(string(frame.Payload), `"runId"`) {
+		t.Fatalf("dual ingress leaked Host identity")
+	}
+	// The same HTTP request must not split the two paths into a second Event.
+	host.expectNone("ingress.event", 250*time.Millisecond)
+	host.ack(frame, "accepted")
+	dispatchID := host.dispatch("del-dual", "obl-dual", ingress, 204, nil, nil, nil)
+	host.expectDelivered(dispatchID, "del-dual")
+	out := <-outcome
+	if out.status != 204 || len(out.body) != 0 {
+		t.Fatalf("dual status=%d body=%q", out.status, out.body)
+	}
+	host.shutdown()
+}
+
+func TestAC01702N2OnlyContinuationNeedsNoN1Classifier(t *testing.T) {
+	host := startTestHost(t)
+	contentType, body := testsupport.Multipart(testsupport.UpdateN2ContinuationJSON("PDU_RES_SETUP_RSP"),
+		testsupport.BinaryPart{ContentID: "n2SmInfo", MediaType: testsupport.MediaNGAP, Bytes: testsupport.N2SetupResponse},
+	)
+	outcome := host.doAsync(host.newRequest("POST", "/sm-contexts/ref-n2/modify", contentType, body, nil))
+	frame := host.expect("ingress.event", 15*time.Second)
+	ingress := decodeIngress(t, frame)
+	if ingress.EventType != "nsmf.update-sm-context.continuation" {
+		t.Fatalf("eventType = %q", ingress.EventType)
+	}
+	if len(ingress.Artifacts) != 1 || ingress.Artifacts[0].Slot != slot.N2Confirmation {
+		t.Fatalf("artifacts = %+v", ingress.Artifacts)
+	}
+	host.ack(frame, "accepted")
+	dispatchID := host.dispatch("del-n2only", "obl-n2only", ingress, 204, nil, nil, nil)
+	host.expectDelivered(dispatchID, "del-n2only")
+	out := <-outcome
+	if out.status != 204 {
+		t.Fatalf("status = %d body=%s", out.status, out.body)
+	}
+	host.shutdown()
+}
+
+func TestAC01702NestedAckIdentityFailsClosed(t *testing.T) {
+	host := startTestHost(t)
+	frame, ingress, outcome := host.startCreate(t, testsupport.N1Modify, nil, nil, testsupport.CreateJSONN1Only())
+	host.sendFrame(host.newMessageID(), frame.MessageID, "ingress.ack", map[string]any{
+		"eventId":     ingress.EventID,
+		"disposition": "accepted",
+		"error": map[string]any{
+			"code":      "SAFE",
+			"message":   "diagnostic",
+			"retryable": false,
+			"details":   map[string]any{"runId": "host-run-1"},
+		},
+	})
+	code, _ := host.waitExit(10 * time.Second)
+	if code != 2 {
+		t.Fatalf("exit code = %d stderr=%s", code, host.stderr.String())
+	}
+	select {
+	case out := <-outcome:
+		if out.err == nil && out.status < 400 {
+			t.Fatalf("nested identity ack must not produce a successful response: %d", out.status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("stream did not terminate")
+	}
+}
