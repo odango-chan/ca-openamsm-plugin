@@ -588,7 +588,16 @@ func loadSchemas(t *testing.T) map[string]*jsonschema.Schema {
 	compiler := jsonschema.NewCompiler()
 	schemas := map[string]*jsonschema.Schema{}
 	for _, binding := range pkg.Events {
-		schema, err := compiler.Compile(filepath.Join("../..", binding.RequestSchema))
+		raw := readFile(t, filepath.Join("../..", binding.RequestSchema))
+		document, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatalf("parse %s: %v", binding.RequestSchema, err)
+		}
+		resource := "https://fixture.invalid/" + binding.Type + ".json"
+		if err := compiler.AddResource(resource, document); err != nil {
+			t.Fatalf("register %s: %v", binding.RequestSchema, err)
+		}
+		schema, err := compiler.Compile(resource)
 		if err != nil {
 			t.Fatalf("compile %s: %v", binding.RequestSchema, err)
 		}
