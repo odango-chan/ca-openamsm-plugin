@@ -20,7 +20,7 @@
 | Build | `go build -trimpath ./cmd/openamsm-plugin` → PASS |
 | Diff hygiene | `git diff --check` → clean |
 
-**Totals on this macOS run:** **93** top-level test functions, **139** test cases (including subtests), **0** skipped. The Windows CI job can skip the symlink-privilege case when the runner cannot create symlinks; Linux/macOS run it. The round-1 review measured **88** top-level / **124** cases / **0** skips at source `4a2edd3`; the earlier `87` / `123` / `1 skip` line in this file was stale and is superseded by the measured values above. On the merged PR #4 tree the full suite measures **114** top-level / **206** cases (including the AC-017-02 contract tests) and these AC-009 per-AC rows are unchanged; see [AC-017-02 evidence](AC-017-02-verification.md) §3.
+**Totals on this macOS run:** **93** top-level test functions, **139** test cases (including subtests), **0** skipped. The Windows CI job can skip the symlink-privilege case when the runner cannot create symlinks; Linux/macOS run it. The round-1 review measured **88** top-level / **124** cases / **0** skips at source `4a2edd3`; the earlier `87` / `123` / `1 skip` line in this file was stale and is superseded by the measured values above. The AC-009 per-AC rows below remain the `f9b4227` measurement and are not restated as merged-tree counts; on the merged PR #4 tree the full suite measures **114** top-level / **206** cases including the added F06 §4.2 contract cases ([AC-017-02 evidence](AC-017-02-verification.md) §3).
 
 Per-AC commands:
 

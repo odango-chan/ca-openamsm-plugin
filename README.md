@@ -64,7 +64,7 @@ go test ./internal/manifest/... -run OAP01 -count=1
 go test ./internal/contract/... ./internal/plugin/... -run AC01702 -count=1
 ```
 
-The module tests use a real test Host (spawns the built binary and speaks IPC v1alpha1) plus an HTTP/2 test peer (h2c, prior knowledge). Test counts, commands and evidence are recorded in [docs/evidence/AC-009-verification.md](docs/evidence/AC-009-verification.md).
+The module tests use a real test Host (spawns the built binary and speaks IPC v1alpha1) plus an HTTP/2 test peer (h2c, prior knowledge). Test counts, commands and evidence are recorded in [docs/evidence/AC-009-verification.md](docs/evidence/AC-009-verification.md) (PR #3 snapshot) and [docs/evidence/AC-017-02-verification.md](docs/evidence/AC-017-02-verification.md) (merged-tree totals and contract tests).
 
 ## Deployment configuration
 
