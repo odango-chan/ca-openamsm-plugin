@@ -151,6 +151,66 @@ func TestAC00902NormalizeContentIDWithBoundsAndWhitespace(t *testing.T) {
 	}
 }
 
+func TestAC00902RejectNonExactJSONContentID(t *testing.T) {
+	// F06 §4.2.6 normalizes the multipart Content-ID header only. The JSON
+	// contentId token must match it character-for-character, so angle brackets
+	// or surrounding whitespace in the JSON value are a mismatch, not aliases.
+	cases := map[string]string{
+		"angle-brackets": "<n1SmMsg>",
+		"leading-space":  " n1SmMsg",
+		"trailing-space": "n1SmMsg ",
+		"both-spaces":    " n1SmMsg ",
+		"upper-case":     "N1SmMsg",
+	}
+	for name, reference := range cases {
+		t.Run(name, func(t *testing.T) {
+			request := []byte(`{"n1SmMsg":{"contentId":"` + reference + `"},"n2SmInfo":{"contentId":"n2SmInfo"},"n2SmInfoType":"PDU_RES_MOD_REQ"}`)
+			contentType, body := multipartBody(t,
+				testPart{contentType: "application/json", body: request},
+				testPart{contentType: testsupport.MediaNAS, contentID: "<n1SmMsg>", body: testsupport.N1Modify},
+				testPart{contentType: testsupport.MediaNGAP, contentID: "<n2SmInfo>", body: testsupport.N2ModResponse},
+			)
+			_, err := sbi.ParseRequest(makeRequest(t, http.MethodPost, "http://sbi.test/sm-contexts/r/modify", contentType, body), limit)
+			expectSBIError(t, err, sbi.CodeContentIDUnresolved)
+		})
+	}
+}
+
+func TestAC00902RejectMultipleContentIDHeaders(t *testing.T) {
+	// One part may carry at most one Content-ID header (F06 §4.2.6); a second
+	// header is a malformed multipart header, not a silently collapsible alias
+	// for Header.Get's first value.
+	var buffer bytes.Buffer
+	writer := multipart.NewWriter(&buffer)
+	jsonHeader := textproto.MIMEHeader{}
+	jsonHeader.Set("Content-Type", "application/json")
+	jsonPart, err := writer.CreatePart(jsonHeader)
+	if err != nil {
+		t.Fatalf("json part: %v", err)
+	}
+	if _, err := jsonPart.Write([]byte(`{"n1SmMsg":{"contentId":"n1SmMsg"}}`)); err != nil {
+		t.Fatalf("write json part: %v", err)
+	}
+	partHeader := textproto.MIMEHeader{}
+	partHeader.Set("Content-Type", testsupport.MediaNAS)
+	partHeader.Add("Content-ID", "<n1SmMsg>")
+	partHeader.Add("Content-ID", "<other>")
+	part, err := writer.CreatePart(partHeader)
+	if err != nil {
+		t.Fatalf("binary part: %v", err)
+	}
+	if _, err := part.Write(testsupport.N1Modify); err != nil {
+		t.Fatalf("write binary part: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close multipart: %v", err)
+	}
+	contentType := "multipart/related; boundary=" + writer.Boundary()
+
+	_, err = sbi.ParseRequest(makeRequest(t, http.MethodPost, "http://sbi.test/sm-contexts", contentType, buffer.Bytes()), limit)
+	expectSBIError(t, err, sbi.CodeMultipartInvalid)
+}
+
 func TestAC00902RejectMissingReferencedPart(t *testing.T) {
 	contentType, body := multipartBody(t,
 		testPart{contentType: "application/json", body: []byte(`{"n1SmMsg":{"contentId":"n1SmMsg"}}`)},

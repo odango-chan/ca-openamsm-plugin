@@ -1,7 +1,7 @@
 # AC-009 module verification — OpenAMSM Event/Delivery Plugin
 
 **Status:** MODULE PASS with a test Host and HTTP/2 test peer. **NOT** Next Python Host acceptance, **NOT** product AC PASS, **NOT** system OM/E2E, **NOT** Production Qualification.
-**Tested source tree:** `f9b4227ea8e05ecb9b632b517a7a2cb5b715d9bf` on `feature/issue-2-sr-009-openamsm-plugin` (round-1 P1-01 and related P2 fixes plus tests). This evidence file is added in a later docs-only commit; it changes no tested code.
+**Tested source tree:** `f9b4227ea8e05ecb9b632b517a7a2cb5b715d9bf` on `feature/issue-2-sr-009-openamsm-plugin` (round-1 P1-01 and related P2 fixes plus tests). This evidence file is added in a later docs-only commit; it changes no tested code. It is the **PR #3 snapshot** and is not rewritten by PR #4: the merged PR #4 branch (`feature/issue-103-sr017-contract`, `origin/main` `b09fe12e50b19c5b8235b4d89fd8ed7816aeeb3d`) re-runs these AC-009 tests unchanged and adds the F06 §4.2 AC-017-02 contract tests, whose merged-tree totals are recorded in [AC-017-02 evidence](AC-017-02-verification.md).
 **Design pins:** Next `f8de225054895f53b30f73aa721bd1ca9290813e` is the current comparison snapshot (F05 v0.4.13 / F06 v0.3.9 / IPC v0.2.8). The tested module was originally built against Next `ba5354c575394295cfa7a790922e02422b0c96f4` and plugin design PR #1 `5bb987aec6a643d453e7d2f111c04c4f02dbcd2f`; the stacked PR #1 design revision is `8fc1cd2d2530f2fe792f6fe330d5a23c2fe98106`.
 **Round-1 review:** PR #3 comment `7258509547`, artifact `reviews/PR-3/round-1-4232b20.md`.
 **Tracking:** this repository Issue #2; review ca-agent-next Issue #116.
@@ -20,7 +20,7 @@
 | Build | `go build -trimpath ./cmd/openamsm-plugin` → PASS |
 | Diff hygiene | `git diff --check` → clean |
 
-**Totals on this macOS run:** **93** top-level test functions, **139** test cases (including subtests), **0** skipped. The Windows CI job can skip the symlink-privilege case when the runner cannot create symlinks; Linux/macOS run it. The round-1 review measured **88** top-level / **124** cases / **0** skips at source `4a2edd3`; the earlier `87` / `123` / `1 skip` line in this file was stale and is superseded by the measured values above.
+**Totals on this macOS run:** **93** top-level test functions, **139** test cases (including subtests), **0** skipped. The Windows CI job can skip the symlink-privilege case when the runner cannot create symlinks; Linux/macOS run it. The round-1 review measured **88** top-level / **124** cases / **0** skips at source `4a2edd3`; the earlier `87` / `123` / `1 skip` line in this file was stale and is superseded by the measured values above. The AC-009 per-AC rows below remain the `f9b4227` measurement and are not restated as merged-tree counts; on the merged PR #4 tree the full suite measures **114** top-level / **206** cases including the added F06 §4.2 contract cases ([AC-017-02 evidence](AC-017-02-verification.md) §3).
 
 Per-AC commands:
 
@@ -97,7 +97,7 @@ Eight concurrent HTTP/2 streams multiplexed over one h2c connection with distinc
 | P2-06 dispatch head-of-line blocking | **DOCUMENTED FOLLOW-UP** | The single-threaded reader still waits for the live stream result inside `handleDispatch`. `docs/implementation.md` §7 states the serial-dispatch constraint; a per-dispatch goroutine remains follow-up work. |
 | P2-07 `tools` extension accepted by loader | **FIXED** | `manifest.Load` rejects it with `MANIFEST_EXTENSION_UNKNOWN`; `TestOAP01RejectUnsupportedToolsExtension` covers it. |
 | P2-08 test-double flag in production binary | **FIXED** | The flag is compiled only with `-tags testonlyclassifier`; the normal binary exits 2. Module e2e builds a separate test-only binary, and an e2e negative asserts the production rejection. |
-| P2-01 Create requiredness (no-N1 Create) | **DOCUMENTED FOLLOW-UP** | The module still requires N1 on Create. Changing it requires an explicit Demo ingress profile or F06/F05/central alignment; it is not silently changed here. |
+| P2-01 Create requiredness (no-N1 Create) | **RESOLVED BY PR #4** (was documented follow-up at `f9b4227`) | The module required N1 on Create at `f9b4227`. The PR #4 contract layer aligns with F06 v0.3.18 §4.2: `plugin.yaml` marks `n1.request` optional and `create-no-binary` plus `TestAC00904CreateWithoutBinaryIsValidAndUpdateNeedsDiscriminator` cover it. This historical snapshot is not rewritten |
 
 ## 4. NOT_RUN / explicit exclusions
 

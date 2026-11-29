@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:connectionagent:plugin:openamsm:event:sbi-response",
   "title": "Host-supplied SBI response body",
-  "description": "The Host supplies the SBI response body. The Plugin serializes it without changing fields and does not invent a Location URI or business payload. A multipart/related response requires an object body; body may be null only when no binary part is delivered.",
-  "type": ["object", "null"]
+  "description": "The Host supplies the SBI response body for delivery.dispatch. The Plugin serializes it without changing fields and does not invent a Location URI or business payload. The body stays an open JSON object (or null only when no binary/body part is delivered); Plugin-side closure applies to the normalized wrapper, discriminator and Artifact descriptors, not to this Host-owned OpenAPI response object.",
+  "type": ["object", "null"],
+  "additionalProperties": true
 }

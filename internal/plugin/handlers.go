@@ -9,33 +9,32 @@ import (
 	"github.com/odango-chan/ca-openamsm-plugin/internal/ipc"
 )
 
-// handleAck enforces the closed ingress.ack allowlist. Any Host identity field
-// (runId, skillId, artifactRef, responseObligationId, deliveryId,
-// responseChannelId, correlationId) fails strict decoding at the top level and
-// is recursively rejected in nested error.details, so the process terminates as
-// a protocol violation without delivering the ACK.
+// handleAck enforces the closed ingress.ack allowlist. Any top-level Host
+// identity field (runId, skillId, artifactRef, responseObligationId, deliveryId,
+// responseChannelId, correlationId) fails strict decoding; the same key nested
+// at any depth in error.details fails Ack.Validate, as does malformed details
+// JSON. Both terminate the process as a protocol violation without delivering
+// the ACK.
 func (p *Plugin) handleAck(frame ipc.Frame) error {
 	ack, err := ipc.DecodePayload[delivery.Ack](frame.Payload)
 	if err != nil {
 		return err
 	}
-	if ack.Error != nil {
-		if err := delivery.ValidateNoHostIdentity(ack.Error.Details); err != nil {
-			var identity *delivery.HostIdentityError
-			if errors.As(err, &identity) {
-				return p.violation("ACK_ERROR_DETAILS_HOST_IDENTITY", identity.Key)
-			}
+	if err := ack.Validate(); err != nil {
+		var identityError *delivery.HostIdentityError
+		switch {
+		case errors.As(err, &identityError):
+			return p.violation("ACK_ERROR_DETAILS_HOST_IDENTITY", identityError.Key)
+		case errors.Is(err, delivery.ErrMissingAckEventID):
+			return p.violation("ACK_EVENT_ID_MISSING", frame.Type)
+		case errors.Is(err, delivery.ErrInvalidAckDisposition):
+			return p.violation("ACK_DISPOSITION_INVALID", ack.Disposition)
+		default:
 			return p.violation("ACK_ERROR_DETAILS_INVALID", frame.Type)
 		}
 	}
 	if frame.CorrelationID == "" {
 		return p.violation("ACK_CORRELATION_MISSING", frame.Type)
-	}
-	if ack.EventID == "" {
-		return p.violation("ACK_EVENT_ID_MISSING", frame.Type)
-	}
-	if !delivery.ValidAckDisposition(ack.Disposition) {
-		return p.violation("ACK_DISPOSITION_INVALID", ack.Disposition)
 	}
 	waiter := p.registry.ByIngressMessage(frame.CorrelationID)
 	if waiter == nil {
@@ -57,6 +56,9 @@ type dispatchFailure struct {
 	message string
 }
 
+// validateDispatch checks the rejected-result rules. A missing deliveryId is
+// deliberately not part of this set: it is handled before this call as a
+// protocol violation because delivery.result cannot echo an empty id.
 func validateDispatch(dispatch delivery.Dispatch) *dispatchFailure {
 	if dispatch.ResponseObligationID == "" {
 		return &dispatchFailure{code: "RESPONSE_OBLIGATION_MISSING", message: "responseObligationId is required"}
@@ -119,10 +121,45 @@ func (p *Plugin) handleDispatch(frame ipc.Frame) error {
 }
 
 func (p *Plugin) sendResult(correlationID, deliveryID string, result delivery.Result) {
+	payload, ok := resultPayloadForPublication(deliveryID, result)
+	if !ok {
+		// Defense in depth: never publish an empty deliveryId or a result whose
+		// disposition/identity cannot satisfy the delivery.result allowlist.
+		p.logger.Printf("DELIVERY_RESULT_NOT_SENT code=DELIVERY_RESULT_UNPUBLISHABLE")
+		return
+	}
 	messageID := p.nextMessageID("d")
-	if err := p.writer.Send(messageID, correlationID, "delivery.result", result.Payload(deliveryID)); err != nil {
+	if err := p.writer.Send(messageID, correlationID, "delivery.result", payload); err != nil {
 		p.logger.Printf("DELIVERY_RESULT_NOT_SENT code=%s", err)
 	}
+}
+
+// resultPayloadForPublication builds the closed delivery.result payload and
+// re-validates it. The first attempt is exact. If a nested Host identity in
+// error.details is the only violation, the real failure code/message/retryable
+// are preserved and only the unsafe free-form details are dropped; the payload
+// is validated again before it may be sent. An empty deliveryId is never
+// publishable because it cannot echo the Host value.
+func resultPayloadForPublication(deliveryID string, result delivery.Result) (delivery.ResultPayload, bool) {
+	if deliveryID == "" {
+		return delivery.ResultPayload{}, false
+	}
+	payload := result.Payload(deliveryID)
+	if payload.Validate() == nil {
+		return payload, true
+	}
+	payload = result.Payload(deliveryID)
+	if payload.Error != nil {
+		payload.Error = &delivery.SafeError{
+			Code:      payload.Error.Code,
+			Message:   payload.Error.Message,
+			Retryable: payload.Error.Retryable,
+		}
+	}
+	if payload.Validate() != nil {
+		return delivery.ResultPayload{}, false
+	}
+	return payload, true
 }
 
 type cancelPayload struct {

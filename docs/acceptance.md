@@ -1,9 +1,9 @@
 # OpenAMSM Plugin acceptance
 
-**Status:** module implementation IMPLEMENTED; module AC tests PASS on the implementation branch; production T0 classifier binding `BLOCKED_EXTERNAL_INPUT`; Next Host integration and real E2E NOT_RUN.
-**Normative contract:** ca-agent-next Plugin Package / Plugin IPC v1alpha1 and F05 staging. Current design *comparison* revision is Next PR #115 `f8de225054895f53b30f73aa721bd1ca9290813e`; updated source design for this stacked branch is PR #1 `8fc1cd2d2530f2fe792f6fe330d5a23c2fe98106`.
-**Evidence:** [AC-009-verification](evidence/AC-009-verification.md).
-**Scope:** Demo-level protocol adapter. No Production Qualification claim.
+**Status:** module implementation IMPLEMENTED; AC-009 module AC tests PASS on the implementation branch; production T0 classifier binding `BLOCKED_EXTERNAL_INPUT`; AC-017-02 target-repo contract implemented as a candidate but **NOT PASS** (independent review and actual target acceptance pending); Next Host integration and real E2E NOT_RUN.
+**Normative contract:** ca-agent-next Plugin Package / Plugin IPC v1alpha1, F05 staging, and F06 v0.3.18 §4.1/§4.2. Current Next design authority is `ca-agent-next` `origin/main` `432008ce8ca992ce7246407617a2bcafad9930c1`; SR-017 v0.2.28 §11 and Issue #103. This PR #4 branch is based on PR #3 Head `4232b20da09d54d88711523e02994c185573a963` and has merged target-repo `origin/main` `b09fe12e50b19c5b8235b4d89fd8ed7816aeeb3d` (PR #3 merge plus round-1 P1/P2 fixes).
+**Evidence:** [AC-009-verification](evidence/AC-009-verification.md), [AC-017-02-verification](evidence/AC-017-02-verification.md).
+**Scope:** Demo-level protocol adapter. No Production Qualification claim, no formal Package Release and no SR-017 READY claim.
 
 ## 1. Module gates (required for this repository)
 
@@ -14,16 +14,27 @@ Module gates are satisfied by the test Host / test peer in this repository. They
 | OAP-01 | Package conformance | `plugin.yaml` validates against `connectionagent.io/plugin-package/v1alpha1`; protocol is `connectionagent.io/plugin-ipc/v1alpha1`; closed schemas and slot declarations | PASS (module) |
 | OAP-02 | Lifecycle and IPC | `host.initialize`/`plugin.ready` handshake, envelope, correlation, error object, `ingress.event`/`ingress.ack`, `delivery.dispatch`/`delivery.result`, cancel and shutdown; fail-closed negatives including nested `ingress.ack.error.details` Host identities and a missing `deliveryId` (exit 2, no result) | PASS (module) |
 | OAP-03 | Skill-first boundary | Plugin emits normalized Events only; no Skill ID, execution mode, Run identity or Owner call | PASS (module) |
-| OAP-04 | Event mapping | Three F06 §4.1 Event types, exact operationIds, OpenAPI request field names/values preserved (JSON re-encoding may compact whitespace and HTML-escape `& < >`), discriminator projection and Content-ID/slot mapping (including `n2Ext1.request`) | PASS (module, test double) |
+| OAP-04 | Event mapping | Three F06 v0.3.18 §4.1/§4.2 Event types, exact operationIds, OpenAPI request field names/values preserved (JSON re-encoding may compact whitespace and HTML-escape `& < >`), closed wrapper/discriminator projection and Content-ID/slot mapping (including optional `n2.request`/`n2Ext1.request`; no-binary Create valid) | PASS (module, test double) / AC-017-02 contract candidate NOT PASS |
 | OAP-05 | External request identity | `externalRequestId` only from the configured trusted header; never synthesized from path/Content-ID/stream/messageId | PASS (module) |
 | OAP-06 | Response channel / obligation boundary | Each dispatch maps to one live `responseChannelId` + `eventType`; `responseObligationId` must be non-empty, is received transiently and is never persisted/forwarded/returned; `deliveryId` is echoed exactly. Host authoritative three-way obligation/channel/delivery validation is **NOT_RUN** (SR-010/011) | PASS (module) / Host authority NOT_RUN |
 | OAP-07 | Inbound binary handoff | Exact N1/N2 bytes under Host-supplied inbound staging; relative path/slot/mediaType/Content-ID/byteLength; no `artifactRef`; `ingress.ack` allowlist with recursive nested-details rejection | PASS (module) |
 | OAP-08 | Outbound binary handoff | Host-staged output descriptors only; multipart/Content-ID serialization; path containment and byteLength verification; no Base64 and no plugin artifact database | PASS (module) |
-| OAP-09 | Release continuation boundary | `0xD4` and the three N2 completion responses classify as continuation and preserve original bytes/slots; Ext1 continuation has no frozen slot and fails closed (NOT_RUN) | PASS (module) / Ext1 continuation NOT_RUN |
+| OAP-09 | Release continuation boundary | `0xD4` and the three N2 completion responses classify as continuation; same-request N1+N2 dual path publishes one Event with both descriptors; Ext1 continuation has no frozen slot and fails closed (NOT_RUN) | PASS (module) / Ext1 continuation NOT_RUN / AC-017-02 matrix candidate NOT PASS |
 | OAP-10 | Tool boundary | No Owner call, no ToolCatalog, no second Codec implementation | PASS (static, module) |
 | OAP-13 | Zero Core coupling | Plugin is an independent Go process; no Agent Core/Skill Resolver/Runtime/Plugin Manager change required by this implementation | PASS (static, module) |
 | OAP-15 | Schema ownership | Request/response Schemas are local projections of the fixed TS 29.502 V19.5.0 semantics; the original 3GPP YAML is not modified | PASS (module) |
 | OAP-16 | T0 minimal classifier (test seam) | Module tests use an explicitly test-only double compiled only with `-tags testonlyclassifier`; the normal binary rejects the flag with exit 2; production adapter returns `BLOCKED_EXTERNAL_INPUT` and never parses NAS | PASS (module) / production **BLOCKED_EXTERNAL_INPUT** |
+
+### 1.1 Next AC-017-02 target-repo evidence (does not promote SR-017)
+
+| Item | State |
+|---|---|
+| Fixed payload/Schema paths (`plugin.yaml`, three request/continuation schemas, delivery body schema) | IMPLEMENTED at the fixed F06 §4.2.5 paths |
+| Fixed fixture root `testdata/fixtures/event-contract/v1/` with all 27 F06 §4.2.6 cases | IMPLEMENTED; 11 positive + 16 negative |
+| 12 unique fail-closed labels and one label per `expected.reject.json` | IMPLEMENTED and tested |
+| One-Event dual continuation, N2-only continuation, ack/delivery identity | IMPLEMENTED and tested |
+| AC-017-02 verdict | **NOT PASS / NOT_RUN for formal acceptance** — independent review and actual target acceptance are still required; SR-017 remains DRAFT |
+| Package version | Candidate `0.1.0`; not a formal Package Release |
 
 ## 2. System / phase-only gates (not module prerequisites)
 
@@ -37,6 +48,8 @@ These gates belong to Host/system composition or later SR phases. They MUST NOT 
 | OAP-16 production binding | `ca-client-tools#44` published API | External owner | Blocked until the exact package/API/version is merged, published and pinned |
 
 ## 3. Protocol and artifact fixtures
+
+The fixed AC-017-02 matrix lives under `testdata/fixtures/event-contract/v1/` (F06 §4.2.6): 11 positive cases include create-n1-n2, create-unknown-request-field, create-no-binary, update-modify-0xc9-n1-n2, update-ue-release-0xd1, update-modify-n2-ext1, four continuation positives and the dual continuation; 16 negative cases cover all 12 rejection labels including conflict, unsupported continuation N2, missing/unknown discriminator, Content-ID/part mismatch, malformed/truncated multipart, unknown envelope key, Ext1 continuation, artifact missing/mismatch and Host identity leak.
 
 - CreateSMContext request (JSON part + N1/N2 parts) and a 201/Location response with an outbound N1 response.
 - UpdateSMContext carrying PDU Session Modification Request (`0xC9`) and UE-requested Release Request (`0xD1`).
@@ -75,4 +88,4 @@ Keep basic manifest/Schema/version/reference validation, path containment, expli
 
 **2026-11-28 stacked source reconciliation:** PR #1 design head `8fc1cd2d` is included as an ancestry parent; this note does **not** revise the historical module test source/pins in the evidence report. OAP-11/12/14 and the Host `responseObligationId` authority remain system/phase-only, not assertions of module PASS. The central `f8de225` snapshot is a comparison point, not an already-merged main baseline.
 
-**2026-11-30 round-1 review fix:** tested source `f9b4227` closes P1-01 (nested ACK identities), P2-02 (empty `deliveryId`), P2-03 (evidence counts/pins), P2-04 (identity claims), P2-05 (request byte-claim), P2-07 (`tools` loader) and P2-08 (test-only build gate). P2-01 (Create requiredness) and P2-06 (serial dispatch) remain documented follow-ups. Module PASS still does not promote Host/system gates.
+**2026-11-30 round-1 review fix:** tested source `f9b4227` closes P1-01 (nested ACK identities), P2-02 (empty `deliveryId`), P2-03 (evidence counts/pins), P2-04 (identity claims), P2-05 (request byte-claim), P2-07 (`tools` loader) and P2-08 (test-only build gate). P2-01 (Create requiredness) is resolved by the PR #4 F06 §4.2 contract layer (no-binary Create valid); P2-06 (serial dispatch) remains a documented follow-up. Module PASS still does not promote Host/system gates.

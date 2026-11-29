@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/odango-chan/ca-openamsm-plugin/internal/contract"
 	"github.com/odango-chan/ca-openamsm-plugin/internal/delivery"
 	"github.com/odango-chan/ca-openamsm-plugin/internal/event"
 	"github.com/odango-chan/ca-openamsm-plugin/internal/sbi"
@@ -55,6 +56,14 @@ func (p *Plugin) handleIngress(w http.ResponseWriter, r *http.Request) {
 		writeDiagnostic(w, status, code, "normalized Event not produced")
 		return
 	}
+	// Defense in depth: the four-key wrapper, discriminator and artifact slots
+	// are closed, and known Host identity keys are never published. A violation
+	// here is an internal contract bug, not a peer fault, so it fails closed as
+	// a server error before any staging or IPC publication.
+	if err := contract.ValidateParts(normalized.Type, normalized.Payload, normalized.Parts); err != nil {
+		writeDiagnostic(w, http.StatusInternalServerError, "EVENT_CONTRACT_VIOLATION", err.Error())
+		return
+	}
 
 	eventID := p.nextMessageID("evt")
 	descriptors := make([]staging.Descriptor, 0, len(normalized.Parts))
@@ -64,6 +73,12 @@ func (p *Plugin) handleIngress(w http.ResponseWriter, r *http.Request) {
 			_ = p.store.RemoveEvent(eventID)
 			code, status := stagingDiagnostic(err)
 			writeDiagnostic(w, status, code, "raw N1/N2 staging rejected")
+			return
+		}
+		encoded, _ := json.Marshal(descriptor)
+		if err := contract.ValidateDescriptor(encoded); err != nil {
+			_ = p.store.RemoveEvent(eventID)
+			writeDiagnostic(w, http.StatusInternalServerError, "EVENT_CONTRACT_VIOLATION", err.Error())
 			return
 		}
 		descriptors = append(descriptors, descriptor)
