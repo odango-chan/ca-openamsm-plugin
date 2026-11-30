@@ -198,6 +198,7 @@ NsmfRunExecutor, Resident lifecycle, RunStore, resource mapping, Owner claims, M
 | This repository Issue #2 / implementation branch | Implementation tracking; Go module, tests, CI | Module evidence only; not Host/system acceptance |
 | Next Python Host / ArtifactStore / Channel | NOT_IMPLEMENTED for the required OpenAMSM path | Module tests use a test Host; real Host integration is a later SR-010 gate |
 | OpenAMSM real Create/Modify/UE Release E2E | NOT_RUN | Tracked by SR-011 |
+| env-5gc-sim Mock AMF peer (pin `e3d1542`) | Create composite PASS (peer ↔ Plugin ↔ test Host); Update positive `BLOCKED_EXTERNAL_INPUT` | See AC-009 evidence §6; positive Update/continuation waits on `ca-client-tools#44` |
 
 No Production Qualification is claimed.
 

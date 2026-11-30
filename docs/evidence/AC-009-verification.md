@@ -115,6 +115,24 @@ Eight concurrent HTTP/2 streams multiplexed over one h2c connection with distinc
 
 Test Host PASS ≠ Next Python Host PASS. Module PASS ≠ product AC PASS. Module PASS ≠ OpenAMSM/AMF/UPF E2E PASS. The test-only classifier double is not a production classifier PASS. No Base64, no extra SHA-256, no Plugin-owned ArtifactStore or `artifactRef`, no second Codec or IPC protocol was introduced.
 
+## 6. Cross-repo composite with the real Mock AMF peer (2026-11-30)
+
+`TestCompositeMockAmfPeerCreate` (`internal/plugin/composite_mockamf_test.go`) runs the **real** env-5gc-sim Mock AMF process against the **real** Plugin process; the Go test acts as the Host on the IPC side. It is skipped unless `ENV5GC_MOCKAMF_BIN` points at a built peer binary; CI builds env-5gc-sim `e3d1542224273f10894d7bc54a4b26fcac87d59c` (`cmd/mock-amf`) and exports it.
+
+What the composite proves in one run:
+
+- the peer's `CreateSMContext` HTTP/2 request reaches the Plugin's SBI listener and becomes one `nsmf.create-sm-context` Event;
+- `externalRequestId` is absent, because the peer sends its private `X-CA-Request-Id` only on Update and the Plugin must not synthesize identity; `eventId` and `responseChannelId` are present;
+- the payload is the closed four-key shape with `operationId=PostSmContexts`, and the raw N1 part is staged for the Host with matching Content-ID, media type and `byteLength`; the staged bytes keep the 5GSM header (`0x2e`, PSI 1, message type `0xc1`);
+- the Host `ingress.ack` + `delivery.dispatch` 201 with a `Location` header is what makes the peer bind its SM Context: the peer's own JSON report shows `createStatus=201`, `logicalSmContextUri` equal to the Host-supplied Location, `state=SM_CONTEXT_BOUND` and scenario `PASS`;
+- both processes shut down through their normal paths after the run.
+
+Boundary of this composite:
+
+- **Path rewrite:** the peer sends the 3GPP path `/nsmf-pdusession/v1/sm-contexts`; F06 §4.1 freezes the Plugin ingress at `/sm-contexts`. The composite therefore runs through an explicit test-side gateway that performs exactly that prefix rewrite, emulating the deployment ingress. Neither product gained a compatibility alias.
+- **Update / continuation positive path: NOT_RUN.** The production T0 classifier adapter remains `BLOCKED_EXTERNAL_INPUT` until `ca-client-tools#44` publishes the API, so the Plugin answers `503 T0_CLASSIFIER_BLOCKED_EXTERNAL_INPUT` and emits no Event for Update. A positive Modify / `0xD4` + `PDU_RES_REL_RSP` composite waits on that external input.
+- **No real OpenAMSM / Next Host:** this is peer ↔ Plugin ↔ test Host only. Owner receipts, response obligations in the Next Host, and real NF E2E stay `NOT_RUN` (SR-011).
+
 ## 6. Evidence history and pin preservation
 
 This file now records the round-2 fix at tested source `f9b4227ea8e05ecb9b632b517a7a2cb5b715d9bf`. The round-1 review measured 88 top-level tests / 124 cases / 0 skips at the earlier code head `4232b20da09d54d88711523e02994c185573a963`; the original file's 87/123/1-skip line was stale. Historical module pins (`4a2edd3` tested source, Next `ba5354c`, PR #1 `5bb987a`) remain the original contract baseline and are not rewritten as if the newer design was tested. The current comparison design is Next `f8de225`; the stacked design revision is PR #1 `8fc1cd2`. Do not treat the module PASS as real E2E, Production Qualification or `ca-client-tools#44` publication.
