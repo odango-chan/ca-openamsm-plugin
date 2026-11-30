@@ -25,6 +25,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Build pinned Mock AMF peer (env-5gc-sim)
+        shell: bash
+        env:
+          MOCK_AMF_SHA: e3d1542224273f10894d7bc54a4b26fcac87d59c
+        run: |
+          set -euo pipefail
+          peer_dir="${RUNNER_TEMP}/env-5gc-sim"
+          git clone --quiet --no-checkout https://github.com/odango-chan/env-5gc-sim.git "${peer_dir}"
+          git -C "${peer_dir}" checkout --quiet "${MOCK_AMF_SHA}"
+          bin="${RUNNER_TEMP}/mock-amf"
+          if [ "${RUNNER_OS}" = "Windows" ]; then bin="${bin}.exe"; fi
+          (cd "${peer_dir}" && GOWORK=off go build -trimpath -o "${bin}" ./cmd/mock-amf)
+          echo "ENV5GC_MOCKAMF_BIN=${bin}" >> "${GITHUB_ENV}"
       - name: Formatting
         if: runner.os == 'Linux'
         run: |
@@ -38,6 +51,9 @@ jobs:
         run: go vet ./...
       - name: Module tests
         run: go test ./... -count=1
+      - name: Cross-repo composite (real Mock AMF peer)
+        shell: bash
+        run: go test ./internal/plugin -run TestCompositeMockAmfPeerCreate -count=1 -v
       - name: Race detector
         if: runner.os == 'Linux'
         run: go test ./... -count=1 -race
