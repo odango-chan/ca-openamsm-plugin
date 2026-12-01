@@ -1,6 +1,6 @@
 # OpenAMSM Go Plugin — Deployment Adapter Design
 
-**Status:** module implementation IMPLEMENTED on `feature/issue-103-sr017-contract`. Module AC evidence is recorded in [AC-009 evidence](evidence/AC-009-verification.md); AC-017-02 target-repo contract evidence is in [AC-017-02 evidence](evidence/AC-017-02-verification.md) and is **candidate / NOT PASS**. Production T0 classifier binding is `BLOCKED_EXTERNAL_INPUT`; Next Host integration and real E2E remain NOT_RUN. SR-017 remains DRAFT.
+**Status:** module implementation IMPLEMENTED. AC-017-02 target-repo contract evidence remains **candidate / NOT PASS**. The production T0 classifier is now wired to the exact `ca-client-tools v1.3.0` API on `feature/issue-2-ac-009-04-classifier-v1.3.0`; consumer CI/review is pending. Next Host integration and real E2E remain NOT_RUN. SR-017 remains DRAFT.
 
 **Current Next design authority:** `ca-agent-next` `origin/main` `432008ce8ca992ce7246407617a2bcafad9930c1`; SR-017 v0.2.28 §11; F06 v0.3.18 §4.1/§4.2; Issue #103. This PR #4 branch is based on target-repo PR #3 Head `4232b20da09d54d88711523e02994c185573a963` and has merged `origin/main` `b09fe12e50b19c5b8235b4d89fd8ed7816aeeb3d` (PR #3 merge plus round-1 P1/P2 fixes).
 
@@ -83,7 +83,7 @@ The Plugin publishes only:
 - protocol source and optional `externalRequestId` only when the trusted peer supplies a stable request identity;
 - raw Artifact staging descriptors. Host `artifactRef` values remain Host-internal and are never sent to this Plugin.
 
-It does not select or name a Skill. It does not decode N1/N2 for business reasoning. For shared `UpdateSmContext` it consumes only the narrow T0 5GSM discriminator API published by `ca-client-tools`: `0xC9`, `0xD1`, `0xD4` or explicit malformed/unsupported. It does not implement or copy a NAS parser, invoke full `DecodeNAS` as a shortcut, or expose business IE fields before Skill selection. Until that API and version are published and pinned, production UpdateSMContext classification fails closed (`BLOCKED_EXTERNAL_INPUT`); a test double may verify Event mapping only. The Host Resolver selects the Skill. Deeper protocol fields remain available through on-demand Codec Tools.
+It does not select or name a Skill. It does not decode N1/N2 for business reasoning. For shared `UpdateSmContext` it consumes only the narrow T0 5GSM discriminator API published by `ca-client-tools`: `0xC9`, `0xD1`, `0xD4` or explicit malformed/unsupported. It does not implement or copy a NAS parser, invoke full `DecodeNAS` as a shortcut, or expose business IE fields before Skill selection. The exact API is published in `ca-client-tools v1.3.0`; the consumer feature branch pins that version and delegates classification to it. Do not mark AC-009-04 PASS until consumer CI and review/merge complete. A test double remains isolated to test builds only. The Host Resolver selects the Skill. Deeper protocol fields remain available through on-demand Codec Tools.
 
 ### 3.1 On-demand protocol decoding (T2)
 
@@ -162,8 +162,8 @@ Runtime remains the only authority for Skill-scoped Capability authorization, Ac
 - The Plugin needs only the narrow 5GSM discriminator for shared `UpdateSmContext`.
 - The API is library-level, owned by `ca-client-tools`, not an Agent-callable Tool, Capability, Provider binding, second Plugin or worker.
 - It validates the F06 minimum header contract (at least 4 bytes, EPD `0x2e` at offset 0, message type at offset 3) and returns only `0xC9`/`0xD1`/`0xD4` or explicit malformed/unsupported.
-- The Go package, API signature and version must be frozen and published by `ca-client-tools#44`. This consumer does not guess a function name/module version, copy a parser, call full `DecodeNAS` or create a second worker.
-- Until then production classification is `BLOCKED_EXTERNAL_INPUT`. The implementation's production adapter always returns that block; the test-only double implements only the four-byte header contract for mapping tests.
+- The Go package/API is frozen and published by `ca-client-tools v1.3.0`: `protocol/nas5gsm.ClassifyMessageType(n1 []byte) (uint8, error)`. The consumer pins this exact version; it does not guess a function name, copy a parser, call full `DecodeNAS` or create a second worker.
+- The production adapter now delegates to the shared v1.3.0 classifier; malformed/unsupported inputs fail closed. Consumer CI/review remains pending; the test-only double implements only the four-byte header contract for isolated mapping tests.
 
 ### 7.2 T2 on-demand Codec Tool
 
@@ -192,13 +192,13 @@ NsmfRunExecutor, Resident lifecycle, RunStore, resource mapping, Owner claims, M
 | ca-agent-next Plugin Package/IPC v1alpha1 | Merged normative contract; current comparison F05/F06/SR-009 snapshot is PR #115 `f8de225` (Draft, not main), original module tests pinned `ba5354c` | Verify changed design semantics explicitly; do not retroactively claim the original test-Host run used the newer revision |
 | ca-agent-next PR #115 | OPEN / Draft / NOT MERGED; compare against immutable `f8de225` | Its 3 CI workflows were SUCCESS at `f8de225` when last checked; rerun/live-check latest Head before real integration, never assume module test proof equals product qualification |
 | ca-client-tools PR #39 | OPEN / non-Draft; Phase B FINAL_PASS / PHASE_C_READY; Phase C consumer migration NOT_STARTED | Does not publish the T0 classifier API or the T2 Agent-callable Codec contract |
-| ca-client-tools Issue #44 | OPEN; requests the narrow T0 5GSM classifier API | Production AC-009-04 remains `BLOCKED_EXTERNAL_INPUT` |
+| ca-client-tools v1.3.0 Release | PUBLISHED; exact T0 API and immutable version available | Consumer binding implemented on feature branch; CI/review pending |
 | ca-client-tools v1.2.0 | Provider v2 / Interface Package implementation | Consume only through the single Next Plugin Manager adapter |
 | This repository PR #1 | OPEN / Draft; design documentation only, Head `8fc1cd2` (original tested baseline `5bb987a`) | Design baseline; not an implementation PR |
 | This repository Issue #2 / implementation branch | Implementation tracking; Go module, tests, CI | Module evidence only; not Host/system acceptance |
 | Next Python Host / ArtifactStore / Channel | NOT_IMPLEMENTED for the required OpenAMSM path | Module tests use a test Host; real Host integration is a later SR-010 gate |
 | OpenAMSM real Create/Modify/UE Release E2E | NOT_RUN | Tracked by SR-011 |
-| env-5gc-sim Mock AMF peer (pin `e3d1542`) | Create composite PASS (peer ↔ Plugin ↔ test Host); Update positive `BLOCKED_EXTERNAL_INPUT` | See AC-009 evidence §6; positive Update/continuation waits on `ca-client-tools#44` |
+| env-5gc-sim Mock AMF peer (pin `e3d1542`) | Create composite PASS (peer ↔ Plugin ↔ test Host); Update positive pending consumer classifier CI/review | The external v1.3.0 dependency is published; the production adapter is being integrated |
 
 No Production Qualification is claimed.
 
@@ -207,7 +207,7 @@ No Production Qualification is claimed.
 1. Use the merged Plugin Package/IPC v1alpha1 contract and the pinned F05/F06/SR-009 candidate; no legacy IPC or compatibility path.
 2. Implement the Go Event/Delivery Plugin independently with a test Host and protocol fixtures. Module work does not wait for Echo, Next Python Host, Owner or Provider.
 3. Implement Create JSON/multipart, Content-ID/slot mapping (including optional `n2Ext1.request`), raw N1/N2 staging, three normalized Event declarations, HTTP/2 responseChannel waiters and Delivery serialization. **Done and tested at module level.**
-4. Keep the production UpdateSMContext classifier adapter fail-closed until `ca-client-tools#44` publishes its exact API; test doubles cover Event mapping only. **Production binding BLOCKED_EXTERNAL_INPUT.**
+4. Use only the pinned `ca-client-tools v1.3.0` `ClassifyMessageType` API for production UpdateSMContext classification; no local NAS parser or full DecodeNAS. Consumer CI/review/merge is the remaining AC-009-04 gate.
 5. Keep T2 full Codec Tool consumption separate. **Not this module.**
 6. Report each AC separately with test commands and counts. **See [AC-009 evidence](evidence/AC-009-verification.md).** Host Run/dedup/responseObligation, Next ArtifactStore/Channel, Owner Receipt/Proof/Reconcile and real NF E2E remain outside this module.
 7. Run real isolated OpenAMSM Create → Modify → UE-requested Release only under SR-011 after the required artifacts are available; do not claim Production Qualification.

@@ -1,6 +1,6 @@
 # OpenAMSM Plugin acceptance
 
-**Status:** module implementation IMPLEMENTED; AC-009 module AC tests PASS on the implementation branch; production T0 classifier binding `BLOCKED_EXTERNAL_INPUT`; AC-017-02 target-repo contract implemented as a candidate but **NOT PASS** (independent review and actual target acceptance pending); Next Host integration and real E2E NOT_RUN.
+**Status:** module implementation IMPLEMENTED; AC-009 module AC tests PASS on the implementation branch; production T0 classifier adapter and exact `ca-client-tools v1.3.0` pin are implemented on the current feature branch, with consumer CI/review pending; AC-017-02 target-repo contract remains a candidate and **NOT PASS**; Next Host integration and real E2E NOT_RUN.
 **Normative contract:** ca-agent-next Plugin Package / Plugin IPC v1alpha1, F05 staging, and F06 v0.3.18 §4.1/§4.2. Current Next design authority is `ca-agent-next` `origin/main` `432008ce8ca992ce7246407617a2bcafad9930c1`; SR-017 v0.2.28 §11 and Issue #103. This PR #4 branch is based on PR #3 Head `4232b20da09d54d88711523e02994c185573a963` and has merged target-repo `origin/main` `b09fe12e50b19c5b8235b4d89fd8ed7816aeeb3d` (PR #3 merge plus round-1 P1/P2 fixes).
 **Evidence:** [AC-009-verification](evidence/AC-009-verification.md), [AC-017-02-verification](evidence/AC-017-02-verification.md).
 **Scope:** Demo-level protocol adapter. No Production Qualification claim, no formal Package Release and no SR-017 READY claim.
@@ -23,7 +23,7 @@ Module gates are satisfied by the test Host / test peer in this repository. They
 | OAP-10 | Tool boundary | No Owner call, no ToolCatalog, no second Codec implementation | PASS (static, module) |
 | OAP-13 | Zero Core coupling | Plugin is an independent Go process; no Agent Core/Skill Resolver/Runtime/Plugin Manager change required by this implementation | PASS (static, module) |
 | OAP-15 | Schema ownership | Request/response Schemas are local projections of the fixed TS 29.502 V19.5.0 semantics; the original 3GPP YAML is not modified | PASS (module) |
-| OAP-16 | T0 minimal classifier (test seam) | Module tests use an explicitly test-only double compiled only with `-tags testonlyclassifier`; the normal binary rejects the flag with exit 2; production adapter returns `BLOCKED_EXTERNAL_INPUT` and never parses NAS | PASS (module) / production **BLOCKED_EXTERNAL_INPUT** |
+| OAP-16 | T0 minimal classifier | Production adapter delegates to `ca-client-tools/protocol/nas5gsm.ClassifyMessageType` pinned at v1.3.0; tests cover 0xC9/0xD1/0xD4 and malformed/unsupported inputs; test double remains build-tag isolated | IMPLEMENTED / consumer CI and review pending |
 
 ### 1.1 Next AC-017-02 target-repo evidence (does not promote SR-017)
 
@@ -45,7 +45,7 @@ These gates belong to Host/system composition or later SR phases. They MUST NOT 
 | OAP-11 | Codec qualification | SR-026 / T2 Codec Tool publication | The Event Plugin never invokes Codec Tools; NAS/N2 qualification is a separate Tool contract |
 | OAP-12 | Real Create/Modify/Release | SR-011 system E2E | Requires Next Python Host, real isolated OpenAMSM Owner, Provider and Skill artifacts |
 | OAP-14 | On-demand Codec | Skill/Runtime phase | A selected Skill invokes the Codec Tool after Skill/Run binding; the Event Plugin only hands off raw artifacts |
-| OAP-16 production binding | `ca-client-tools#44` published API | External owner | Blocked until the exact package/API/version is merged, published and pinned |
+| OAP-16 production binding | `ca-client-tools v1.3.0` exact module/API pin | Plugin implementation | Upstream release PASS; consumer adapter/pin implemented on feature branch; pending CI/review/merge |
 
 ## 3. Protocol and artifact fixtures
 
