@@ -121,7 +121,7 @@ func TestAC00904UpdateModifyAndRelease(t *testing.T) {
 				N1:           binaryPart("n1SmMsg", slot.MediaTypeNAS, testCase.payload),
 				N2:           binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2ModResponse),
 				N2Type:       "PDU_RES_MOD_REQ",
-			}, event.TestDoubleClassifier{})
+			}, event.ClientToolsClassifier{})
 			if err != nil {
 				t.Fatalf("normalize: %v", err)
 			}
@@ -162,7 +162,7 @@ func TestAC00904UpdateWithOptionalN2AndExt1(t *testing.T) {
 		N2Type:       "PDU_RES_MOD_REQ",
 		N2Ext1:       binaryPart("n2SmInfoExt1", slot.MediaTypeNGAP, testsupport.N2Ext1Response),
 		N2Ext1Type:   "PDU_RES_MOD_CFM",
-	}, event.TestDoubleClassifier{})
+	}, event.ClientToolsClassifier{})
 	if err != nil {
 		t.Fatalf("normalize: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestAC00904ContinuationN1ReleaseComplete(t *testing.T) {
 		SmContextRef: "ref-1",
 		Request:      testsupport.UpdateContinuationJSON(),
 		N1:           binaryPart("n1SmMsg", slot.MediaTypeNAS, testsupport.N1ReleaseComplete),
-	}, event.TestDoubleClassifier{})
+	}, event.ClientToolsClassifier{})
 	if err != nil {
 		t.Fatalf("normalize: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestAC00904ContinuationDualPath(t *testing.T) {
 		N1:           binaryPart("n1SmMsg", slot.MediaTypeNAS, testsupport.N1ReleaseComplete),
 		N2:           binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2RelResponse),
 		N2Type:       "PDU_RES_REL_RSP",
-	}, event.TestDoubleClassifier{})
+	}, event.ClientToolsClassifier{})
 	if err != nil {
 		t.Fatalf("normalize: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestAC00904ContinuationN2Only(t *testing.T) {
 				Request:      testsupport.UpdateN2ContinuationJSON(n2Type),
 				N2:           binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2SetupResponse),
 				N2Type:       n2Type,
-			}, event.TestDoubleClassifier{})
+			}, event.ClientToolsClassifier{})
 			if err != nil {
 				t.Fatalf("normalize: %v", err)
 			}
@@ -267,7 +267,7 @@ func TestAC00904RejectUnsupportedContinuationN2(t *testing.T) {
 		Operation: event.OperationUpdate, SmContextRef: "ref-1", Request: testsupport.UpdateContinuationJSON(),
 		N1: binaryPart("n1SmMsg", slot.MediaTypeNAS, testsupport.N1ReleaseComplete),
 		N2: binaryPart("n2SmInfo", slot.MediaTypeNGAP, testsupport.N2ModResponse), N2Type: "PDU_RES_MOD_REQ",
-	}, event.TestDoubleClassifier{})
+	}, event.ClientToolsClassifier{})
 	var normalizationError *event.Error
 	if !errors.As(err, &normalizationError) || normalizationError.Code != event.CodeUnsupportedContinuationN2 {
 		t.Fatalf("err = %v, want %s", err, event.CodeUnsupportedContinuationN2)
@@ -288,7 +288,7 @@ func TestAC00904RejectMalformedAndUnsupportedN1(t *testing.T) {
 			_, err := event.Normalize(event.Input{
 				Operation: event.OperationUpdate, SmContextRef: "ref-1", Request: testsupport.UpdateJSONModify(),
 				N1: binaryPart("n1SmMsg", slot.MediaTypeNAS, testCase.payload),
-			}, event.TestDoubleClassifier{})
+			}, event.ClientToolsClassifier{})
 			var normalizationError *event.Error
 			if !errors.As(err, &normalizationError) || normalizationError.Code != testCase.code {
 				t.Fatalf("err = %v", err)
@@ -449,7 +449,45 @@ func TestAC00904RejectExt1InContinuationNotRun(t *testing.T) {
 	}
 }
 
-func TestAC00904ProductionClassifierBlocked(t *testing.T) {
+func TestAC00904ProductionClassifierUsesCaClientToolsV130(t *testing.T) {
+	classifier := event.ClientToolsClassifier{}
+	valid := []struct {
+		name    string
+		payload []byte
+		want    event.N1Class
+	}{
+		{name: "modify-0xC9", payload: testsupport.N1Modify, want: event.N1Modify},
+		{name: "release-0xD1", payload: testsupport.N1Release, want: event.N1Release},
+		{name: "release-complete-0xD4", payload: testsupport.N1ReleaseComplete, want: event.N1ReleaseComplete},
+	}
+	for _, testCase := range valid {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, err := classifier.ClassifyN1(testCase.payload)
+			if err != nil || got != testCase.want {
+				t.Fatalf("ClassifyN1 = %q, err=%v; want %q", got, err, testCase.want)
+			}
+		})
+	}
+
+	invalid := []struct {
+		name    string
+		payload []byte
+		want    error
+	}{
+		{name: "truncated", payload: []byte{0x2e, 0x05, 0x01}, want: event.ErrMalformedN1},
+		{name: "wrong-epd", payload: []byte{0x2f, 0x05, 0x01, 0xc9}, want: event.ErrMalformedN1},
+		{name: "unsupported-type", payload: []byte{0x2e, 0x05, 0x01, 0xca}, want: event.ErrUnsupportedN1},
+	}
+	for _, testCase := range invalid {
+		t.Run(testCase.name, func(t *testing.T) {
+			if _, err := classifier.ClassifyN1(testCase.payload); !errors.Is(err, testCase.want) {
+				t.Fatalf("ClassifyN1 err = %v, want errors.Is(_, %v)", err, testCase.want)
+			}
+		})
+	}
+}
+
+func TestAC00904BlockedClassifierFailsClosed(t *testing.T) {
 	_, err := event.Normalize(event.Input{
 		Operation: event.OperationUpdate, SmContextRef: "ref-1", Request: testsupport.UpdateJSONModify(),
 		N1: binaryPart("n1SmMsg", slot.MediaTypeNAS, testsupport.N1Modify),
