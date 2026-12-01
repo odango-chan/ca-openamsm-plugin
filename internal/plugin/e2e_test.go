@@ -308,6 +308,7 @@ func TestAC00902UpdateProductionClassifierEndToEnd(t *testing.T) {
 	}
 	var payload struct {
 		OperationID   string `json:"operationId"`
+		SmContextRef  string `json:"smContextRef"`
 		Discriminator struct {
 			N1MessageType string `json:"n1MessageType"`
 		} `json:"discriminator"`
