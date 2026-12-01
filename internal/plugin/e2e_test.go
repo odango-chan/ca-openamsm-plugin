@@ -314,7 +314,7 @@ func TestAC00902UpdateProductionClassifierEndToEnd(t *testing.T) {
 		} `json:"discriminator"`
 	}
 	host.decode(ingress.Payload, &payload)
-	if payload.OperationID != "UpdateSmContext" || payload.Discriminator.N1MessageType != "0xC9" {
+	if payload.OperationID != "UpdateSmContext" || payload.SmContextRef != "ref-prod" || payload.Discriminator.N1MessageType != "0xC9" {
 		t.Fatalf("production classifier payload = %+v", payload)
 	}
 	if len(ingress.Artifacts) != 2 {
