@@ -307,8 +307,9 @@ func TestAC00902UpdateProductionClassifierEndToEnd(t *testing.T) {
 		t.Fatalf("eventType = %q", ingress.EventType)
 	}
 	var payload struct {
-		OperationID   string `json:"operationId"`
-		SmContextRef  string `json:"smContextRef"`
+		OperationID   string          `json:"operationId"`
+		SmContextRef  string          `json:"smContextRef"`
+		Request       json.RawMessage `json:"request"`
 		Discriminator struct {
 			N1MessageType string `json:"n1MessageType"`
 		} `json:"discriminator"`
