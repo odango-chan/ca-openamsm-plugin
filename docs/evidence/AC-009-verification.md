@@ -136,3 +136,45 @@ Boundary of this composite:
 ## 6. Evidence history and pin preservation
 
 This file now records the round-2 fix at tested source `f9b4227ea8e05ecb9b632b517a7a2cb5b715d9bf`. The round-1 review measured 88 top-level tests / 124 cases / 0 skips at the earlier code head `4232b20da09d54d88711523e02994c185573a963`; the original file's 87/123/1-skip line was stale. Historical module pins (`4a2edd3` tested source, Next `ba5354c`, PR #1 `5bb987a`) remain the original contract baseline and are not rewritten as if the newer design was tested. The current comparison design is Next `f8de225`; the stacked design revision is PR #1 `8fc1cd2`. Do not treat the module PASS as real E2E, Production Qualification or `ca-client-tools#44` publication.
+
+## 14. Post-release production T0 classifier binding (2026-12-01)
+
+This addendum records the new v1.3.0 consumer snapshot. Sections 1–13 above remain the historical pre-publication evidence and are not rewritten.
+
+### Upstream publication
+
+| Item | Verified value |
+|---|---|
+| Repository / Release | `odango-chan/ca-client-tools` / [v1.3.0](https://github.com/odango-chan/ca-client-tools/releases/tag/v1.3.0) |
+| Annotated tag object | `3758ea9be07d2adb472add210f1cfb20d990d99b` |
+| Tagged commit | `30b01a4bb442c1714edf06e8da3fa3d1945a7ee3` |
+| Official Release workflow | [#46570350424](https://github.com/odango-chan/ca-client-tools/actions/runs/46570350424) — SUCCESS |
+| Publication gates | Go tests, fixture tests, vet, race, build, Compiler v2.1.0 link gate, package generation, four release archives/Interface ZIP, SHA256SUMS upload and download verification — all PASS |
+
+### Consumer implementation snapshot
+
+| Item | Value |
+|---|---|
+| Consumer repository / PR | `odango-chan/ca-openamsm-plugin` / [PR #7](https://github.com/odango-chan/ca-openamsm-plugin/pull/7) |
+| Base | `main@821e6fa0347f0b749ef0d063cc3ae85386d09d9f` |
+| Tested code head | `941600a2107a538c1dd9420987a89b067fa5ae71` |
+| Module pin | `github.com/odango-chan/ca-client-tools v1.3.0` |
+| API | `protocol/nas5gsm.ClassifyMessageType(n1 []byte) (uint8, error)` |
+| Production wiring | `main` defaults to `event.ClientToolsClassifier`; the test double remains isolated behind `-tags testonlyclassifier` |
+
+The adapter maps upstream `ErrMalformed` and `ErrUnsupported` to the Plugin's stable normalization errors, maps only `0xC9` / `0xD1` / `0xD4`, and fails closed for any unexpected result. It does not implement a local NAS parser or call full `DecodeNAS`.
+
+### Tests and CI
+
+- `go mod tidy` lock generation under Go 1.26.2: [workflow #46571170241](https://github.com/odango-chan/ca-openamsm-plugin/actions/runs/46571170241) — SUCCESS.
+- Current-head Push CI: [#46572079868](https://github.com/odango-chan/ca-openamsm-plugin/actions/runs/46572079868) — Linux and Windows SUCCESS.
+- Current-head PR CI: [#46572086091](https://github.com/odango-chan/ca-openamsm-plugin/actions/runs/46572086091) — Linux and Windows SUCCESS.
+- Both platforms passed vet, `go test ./... -count=1`, cross-repo Mock AMF composite Create test, and build; Linux formatting and `go test ./... -count=1 -race` also passed.
+- `TestAC00904ProductionClassifierUsesCaClientToolsV130` covers Modify / Release / Release completion and malformed / wrong-EPD / unsupported inputs.
+- `TestAC00902UpdateProductionClassifierEndToEnd` covers the production binary's Update ingress, normalized Event, raw N1/N2 staging, Host ACK and response delivery.
+
+### Scope boundary and status
+
+**Production T0 classifier module binding: READY_FOR_REVIEW.** The current-head Linux/Windows CI is green; independent review and merge of PR #7 remain the delivery gate at the time this addendum was written.
+
+This is module/test-Host evidence only. It does not claim Next Python Host integration, real OpenAMSM/AMF/UPF Create → Modify → Release E2E, SR-017 READY, or Production Qualification.

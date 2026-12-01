@@ -109,7 +109,7 @@ The production classifier is `event.ClientToolsClassifier`, which delegates to `
 
 | Item | State | Reason |
 |---|---|---|
-| AC-009-04 production T0 classifier binding | PENDING_CONSUMER_VERIFICATION | `ca-client-tools v1.3.0` published; consumer adapter and exact module pin are on the implementation branch, awaiting CI/review/merge |
+| AC-009-04 production T0 classifier binding | READY_FOR_REVIEW | `ca-client-tools v1.3.0` published; exact module pin, production adapter and current-head Linux/Windows CI pass; independent review/merge pending |
 | AC-017-02 target-repo contract | **NOT PASS** | Local fixture/schema matrix passes, but independent review and actual target acceptance are still required; SR-017 remains DRAFT |
 | Continuation Ext1 slot | NOT_RUN | No frozen continuation Ext1 slot contract; fails closed |
 | Next Python Host accepting this manifest | NOT_RUN | The merged SR-003 Plugin Manager slice rejects `artifacts` declarations and does not pass `artifactStaging`; that Host-side gap belongs to SR-010. Module acceptance uses a test Host that implements F05 staging |

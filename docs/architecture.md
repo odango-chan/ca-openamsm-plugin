@@ -1,6 +1,6 @@
 # OpenAMSM Go Plugin — Deployment Adapter Design
 
-**Status:** module implementation IMPLEMENTED. AC-017-02 target-repo contract evidence remains **candidate / NOT PASS**. The production T0 classifier is now wired to the exact `ca-client-tools v1.3.0` API on `feature/issue-2-ac-009-04-classifier-v1.3.0`; consumer CI/review is pending. Next Host integration and real E2E remain NOT_RUN. SR-017 remains DRAFT.
+**Status:** module implementation IMPLEMENTED. AC-017-02 target-repo contract evidence remains **candidate / NOT PASS**. The production T0 classifier is now wired to the exact `ca-client-tools v1.3.0` API on `feature/issue-2-ac-009-04-classifier-v1.3.0`; current-head Linux/Windows CI passes; independent review/merge is pending. Next Host integration and real E2E remain NOT_RUN. SR-017 remains DRAFT.
 
 **Current Next design authority:** `ca-agent-next` `origin/main` `432008ce8ca992ce7246407617a2bcafad9930c1`; SR-017 v0.2.28 §11; F06 v0.3.18 §4.1/§4.2; Issue #103. This PR #4 branch is based on target-repo PR #3 Head `4232b20da09d54d88711523e02994c185573a963` and has merged `origin/main` `b09fe12e50b19c5b8235b4d89fd8ed7816aeeb3d` (PR #3 merge plus round-1 P1/P2 fixes).
 
@@ -192,13 +192,13 @@ NsmfRunExecutor, Resident lifecycle, RunStore, resource mapping, Owner claims, M
 | ca-agent-next Plugin Package/IPC v1alpha1 | Merged normative contract; current comparison F05/F06/SR-009 snapshot is PR #115 `f8de225` (Draft, not main), original module tests pinned `ba5354c` | Verify changed design semantics explicitly; do not retroactively claim the original test-Host run used the newer revision |
 | ca-agent-next PR #115 | OPEN / Draft / NOT MERGED; compare against immutable `f8de225` | Its 3 CI workflows were SUCCESS at `f8de225` when last checked; rerun/live-check latest Head before real integration, never assume module test proof equals product qualification |
 | ca-client-tools PR #39 | OPEN / non-Draft; Phase B FINAL_PASS / PHASE_C_READY; Phase C consumer migration NOT_STARTED | Does not publish the T0 classifier API or the T2 Agent-callable Codec contract |
-| ca-client-tools v1.3.0 Release | PUBLISHED; exact T0 API and immutable version available | Consumer binding implemented on feature branch; CI/review pending |
-| ca-client-tools v1.2.0 | Provider v2 / Interface Package implementation | Consume only through the single Next Plugin Manager adapter |
+| ca-client-tools v1.3.0 Release | PUBLISHED; exact T0 API and immutable version available | Consumer binding implemented on PR #7; current-head CI passes; independent review/merge pending |
+| ca-client-tools v1.3.0 | Provider v2 / Interface Package plus the published T0 NAS classifier API | Consume only through the single Next Plugin Manager adapter |
 | This repository PR #1 | OPEN / Draft; design documentation only, Head `8fc1cd2` (original tested baseline `5bb987a`) | Design baseline; not an implementation PR |
 | This repository Issue #2 / implementation branch | Implementation tracking; Go module, tests, CI | Module evidence only; not Host/system acceptance |
 | Next Python Host / ArtifactStore / Channel | NOT_IMPLEMENTED for the required OpenAMSM path | Module tests use a test Host; real Host integration is a later SR-010 gate |
 | OpenAMSM real Create/Modify/UE Release E2E | NOT_RUN | Tracked by SR-011 |
-| env-5gc-sim Mock AMF peer (pin `e3d1542`) | Create composite PASS (peer ↔ Plugin ↔ test Host); Update positive pending consumer classifier CI/review | The external v1.3.0 dependency is published; the production adapter is being integrated |
+| env-5gc-sim Mock AMF peer (pin `e3d1542`) | Create composite PASS (peer ↔ Plugin ↔ test Host); Update positive module path PASS with the production v1.3.0 classifier and test Host; real OpenAMSM/UPF E2E NOT_RUN | The external v1.3.0 dependency is published; the production adapter is being integrated |
 
 No Production Qualification is claimed.
 
