@@ -68,7 +68,7 @@ The review required the Ext1 / optional-N2 handling contract to be explicit rath
 6. N1 classification is the F06 minimum header: at least 4 bytes, byte 0 `0x2e`, message type at byte 3. Bytes 1/2 (PSI/PTI) are never treated as the message type.
 7. Every multipart binary part must be referenced exactly once by the JSON object; extra parts are rejected rather than ignored. Duplicate Content-IDs, unresolved references and slot/media-type mismatches are rejected. Only the multipart `Content-ID` header is normalized (one angle-bracket pair plus optional whitespace); the JSON `contentId` must match that normalized token character-for-character, so JSON angle brackets, case changes or surrounding spaces are mismatches. A part with more than one `Content-ID` header is a malformed header and is rejected.
 8. A `multipart/related` request must contain exactly one `application/json` data part. Create is multipart-only per the fixed OpenAPI. Update also accepts `application/json` (no binary), which then fails normalization with `MISSING_DISCRIMINATOR`; this is tested.
-9. N2-only continuation (`PDU_RES_SETUP_RSP`/`PDU_RES_MOD_RSP`/`PDU_RES_REL_RSP`) needs no N1 classifier, so it works even while the production N1 classifier binding is blocked. N1-bearing Update still fails closed with `T0_CLASSIFIER_BLOCKED_EXTERNAL_INPUT`.
+9. N2-only continuation (`PDU_RES_SETUP_RSP`/`PDU_RES_MOD_RSP`/`PDU_RES_REL_RSP`) needs no N1 classifier. N1-bearing Update delegates to the shared `ClientToolsClassifier` pinned to `ca-client-tools v1.3.0`; malformed/unsupported N1 is mapped to stable fail-closed errors.
 10. Same-request N1 `0xD4` + N2 completion produces exactly one continuation Event with both `n1.confirmation`/`n2.confirmation` descriptors and both discriminator keys. Continuation with zero descriptors is `CONTINUATION_ARTIFACT_MISSING`; a present but non-corresponding set is `CONTINUATION_ARTIFACT_MISMATCH`.
 11. The twelve F06 §4.2.7 labels are the acceptance categories for fixture negatives and are not reused as IPC `error.code`. `internal/contract` maps transport/normalization errors to exactly one label and enforces closed wrapper/discriminator/descriptor plus Host-identity exclusion before publication. Within step 4, N1 is decided before N2, so an unsupported N1 keeps `N1_TYPE_UNSUPPORTED` even when the same request also carries an unsupported N2. `request.n2SmInfoType` must equal `discriminator.n2SmInfoType` whenever both exist; a mismatch is `CONFLICTING_DISCRIMINATOR`.
 
@@ -82,7 +82,7 @@ The review required the Ext1 / optional-N2 handling contract to be explicit rath
 - **host.cancel:** exactly one of `targetMessageId`/`targetOperationId`; cancels a live ingress, replies `cancelled`, `too_late` or `unsupported`, and the live HTTP stream receives 503 `INGRESS_CANCELLED`.
 - **host.shutdown:** stops accepting, cancels live waiters, waits within the grace period and reports the number of live operations at stop.
 
-The production classifier is `event.BlockedClassifier`. It always returns `BLOCKED_EXTERNAL_INPUT` and never parses NAS. The `--test-only-classifier-double` path implements only the four-byte header contract and is recorded as test-double mapping, not production PASS. The flag is compiled only into an explicit `-tags testonlyclassifier` build; the normal production binary rejects it and exits 2. Module e2e tests build that separate test-only binary.
+The production classifier is `event.ClientToolsClassifier`, which delegates to `github.com/odango-chan/ca-client-tools/protocol/nas5gsm.ClassifyMessageType` at the exact `v1.3.0` module pin. It maps the upstream `ErrMalformed` and `ErrUnsupported` sentinels without parsing NAS locally. The `--test-only-classifier-double` path remains an isolated test seam compiled only with `-tags testonlyclassifier`; the normal production binary rejects the flag and uses the shared classifier by default.
 
 ## 5. Staging
 
@@ -109,7 +109,7 @@ The production classifier is `event.BlockedClassifier`. It always returns `BLOCK
 
 | Item | State | Reason |
 |---|---|---|
-| AC-009-04 production T0 classifier binding | BLOCKED_EXTERNAL_INPUT | `ca-client-tools#44` has not published the exact Go package/API/version |
+| AC-009-04 production T0 classifier binding | READY_FOR_REVIEW | `ca-client-tools v1.3.0` published; exact module pin, production adapter and current-head Linux/Windows CI pass; independent review/merge pending |
 | AC-017-02 target-repo contract | **NOT PASS** | Local fixture/schema matrix passes, but independent review and actual target acceptance are still required; SR-017 remains DRAFT |
 | Continuation Ext1 slot | NOT_RUN | No frozen continuation Ext1 slot contract; fails closed |
 | Next Python Host accepting this manifest | NOT_RUN | The merged SR-003 Plugin Manager slice rejects `artifacts` declarations and does not pass `artifactStaging`; that Host-side gap belongs to SR-010. Module acceptance uses a test Host that implements F05 staging |

@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	classifier := event.Classifier(event.BlockedClassifier{})
+	classifier := event.Classifier(event.ClientToolsClassifier{})
 	for _, argument := range os.Args[1:] {
 		switch argument {
 		case "serve":
@@ -24,14 +24,13 @@ func main() {
 			return
 		case "--test-only-classifier-double":
 			// Test-only seam. The production build does not contain this gate and
-			// fails closed. Only a binary built with -tags testonlyclassifier can
-			// select the double; every report that uses it must still record
-			// AC-009-04 production binding as BLOCKED_EXTERNAL_INPUT.
+			// always uses the shared ca-client-tools v1.3.0 classifier. Only a
+			// binary built with -tags testonlyclassifier can select this double.
 			if !classifierDoubleEnabled() {
 				fmt.Fprintln(os.Stderr, "ca-openamsm-plugin: --test-only-classifier-double is unavailable in this production build; rebuild with -tags testonlyclassifier for module tests")
 				os.Exit(2)
 			}
-			fmt.Fprintln(os.Stderr, "ca-openamsm-plugin: TEST-ONLY classifier double enabled; production AC-009-04 remains BLOCKED_EXTERNAL_INPUT")
+			fmt.Fprintln(os.Stderr, "ca-openamsm-plugin: TEST-ONLY classifier double enabled; this path is not production classifier evidence")
 			classifier = event.TestDoubleClassifier{}
 		default:
 			fmt.Fprintf(os.Stderr, "ca-openamsm-plugin: unsupported argument %q (usage: ca-openamsm-plugin serve)\n", argument)

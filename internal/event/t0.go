@@ -3,7 +3,12 @@
 // Content-ID/slot mapping.
 package event
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+
+	"github.com/odango-chan/ca-client-tools/protocol/nas5gsm"
+)
 
 // N1Class is the minimal 5GSM discriminator result.
 type N1Class string
@@ -15,40 +20,65 @@ const (
 )
 
 // Classifier is the narrow T0 5GSM discriminator seam.
-//
-// Production wiring must use the exact package/API/version published by
-// ca-client-tools#44. That API is not published yet, so the production adapter
-// (BlockedClassifier) fails closed and AC-009-04 production binding stays
-// BLOCKED_EXTERNAL_INPUT. TestDoubleClassifier exists only so tests can verify
-// Event mapping; it must never be reported as a production classifier PASS.
 type Classifier interface {
 	ClassifyN1(payload []byte) (N1Class, error)
 }
 
 var (
-	// ErrBlockedExternalInput is returned by the production adapter while the
-	// shared T0 classifier API is unpublished.
-	ErrBlockedExternalInput = errors.New("T0 5GSM classifier API not published (ca-client-tools#44): BLOCKED_EXTERNAL_INPUT")
+	// ErrBlockedExternalInput is reserved for an explicitly disabled or
+	// unconfigured classifier. The production binary does not use this path.
+	ErrBlockedExternalInput = errors.New("T0 5GSM classifier explicitly unavailable: BLOCKED_EXTERNAL_INPUT")
 	// ErrMalformedN1 covers a truncated header or a wrong EPD.
 	ErrMalformedN1 = errors.New("malformed 5GSM header")
 	// ErrUnsupportedN1 covers a well-formed header with an unsupported message type.
 	ErrUnsupportedN1 = errors.New("unsupported 5GSM message type")
 )
 
-// BlockedClassifier is the production adapter. It never parses NAS.
+// ClientToolsClassifier adapts the shared, version-pinned ca-client-tools T0
+// classifier. It deliberately consumes only the discriminator byte and never
+// decodes NAS information elements.
+type ClientToolsClassifier struct{}
+
+// ClassifyN1 delegates the wire-header check to ca-client-tools v1.3.0 and
+// translates its sentinel errors into the Plugin's stable normalization errors.
+func (ClientToolsClassifier) ClassifyN1(payload []byte) (N1Class, error) {
+	messageType, err := nas5gsm.ClassifyMessageType(payload)
+	if err != nil {
+		switch {
+		case errors.Is(err, nas5gsm.ErrMalformed):
+			return "", fmt.Errorf("%w: %w", ErrMalformedN1, err)
+		case errors.Is(err, nas5gsm.ErrUnsupported):
+			return "", fmt.Errorf("%w: %w", ErrUnsupportedN1, err)
+		default:
+			return "", fmt.Errorf("ca-client-tools v1.3.0 classifier: %w", err)
+		}
+	}
+
+	switch messageType {
+	case 0xc9:
+		return N1Modify, nil
+	case 0xd1:
+		return N1Release, nil
+	case 0xd4:
+		return N1ReleaseComplete, nil
+	default:
+		// The pinned upstream API currently returns only the three values above.
+		// Keep the adapter fail-closed if that contract ever changes.
+		return "", fmt.Errorf("%w: unexpected T0 discriminator 0x%02x", ErrUnsupportedN1, messageType)
+	}
+}
+
+// BlockedClassifier is an explicit fail-closed adapter for tests or a
+// deliberately disabled configuration. It is not the production default.
 type BlockedClassifier struct{}
 
-// ClassifyN1 always reports the external block.
+// ClassifyN1 always reports the explicit external-input block.
 func (BlockedClassifier) ClassifyN1([]byte) (N1Class, error) {
 	return "", ErrBlockedExternalInput
 }
 
 // TestDoubleClassifier implements only the F06 minimum header contract for
-// tests: at least 4 bytes, payload[0] == 0x2e, message type at offset 3.
-//
-// It is not a NAS parser and is not a substitute for the shared ca-client-tools
-// API. The plugin binary enables it only through the explicit
-// --test-only-classifier-double test flag.
+// isolated tests. It is not a NAS parser and is never the production adapter.
 type TestDoubleClassifier struct{}
 
 // ClassifyN1 applies the minimum header check.

@@ -12,8 +12,8 @@ Independent Go Event/Delivery Plugin for OpenAMSM SBI protocol ingress and respo
 |---|---|
 | Go module implementation | IMPLEMENTED on the implementation branch |
 | AC-009-01/02/03/05/06 module tests | PASS — see [AC evidence](docs/evidence/AC-009-verification.md) |
-| AC-009-04 Event mapping / Schema / test-double | PASS (test-double mapping only; flag exists only in `-tags testonlyclassifier` builds) |
-| AC-009-04 production T0 classifier API binding | **BLOCKED_EXTERNAL_INPUT** — `ca-client-tools#44` has not published the narrow 5GSM classifier API |
+| AC-009-04 Event mapping / Schema / shared classifier | IMPLEMENTED (shared API pinned to v1.3.0; consumer CI/review pending) |
+| AC-009-04 production T0 classifier API binding | **READY_FOR_REVIEW** — official `ca-client-tools v1.3.0` is published; production binding and current-head Linux/Windows CI pass |
 | AC-017-02 target-repo Event/Schema/fixture contract | **IMPLEMENTED (candidate), NOT PASS** — local fixture/schema tests pass; independent review and actual target acceptance remain pending. See [AC-017-02 evidence](docs/evidence/AC-017-02-verification.md) |
 | Package version `0.1.0` | **Candidate manifest version only — not a formal Package Release** |
 | Next Python Host / ArtifactStore / Channel | NOT_IMPLEMENTED in Next (SR-010) — module tests use a test Host only |
@@ -36,7 +36,7 @@ The Plugin handles external SBI HTTP/2 ingress and response delivery:
 
 It does **not** own ArtifactStore or `artifactRef`, Run identity, deduplication, continuation, `responseObligationId` lifecycle, Skill selection, Owner calls, Tool dispatch, Codec implementation or a second IPC protocol.
 
-For shared `UpdateSmContext`, the Plugin consumes only the narrow T0 5GSM discriminator API owned by `ca-client-tools` (Modify `0xC9`, UE-requested Release `0xD1`, Release completion `0xD4`). That API is not published yet, so the production adapter fails closed with `BLOCKED_EXTERNAL_INPUT`; it does not copy a NAS parser or call full `DecodeNAS`. Tests may enable a clearly marked test-only double to verify Event mapping.
+For shared `UpdateSmContext`, the production `event.ClientToolsClassifier` delegates to the narrow T0 API in `github.com/odango-chan/ca-client-tools/protocol/nas5gsm`, pinned to `v1.3.0` (`ClassifyMessageType`). It maps only Modify `0xC9`, UE-requested Release `0xD1`, and Release completion `0xD4`; malformed/unsupported inputs fail closed. It does not copy a NAS parser or call full `DecodeNAS`. The consumer implementation is on PR #7; current-head Linux/Windows CI passes and independent review is the remaining gate before merge. This module result does not claim real OpenAMSM/5GC E2E.
 
 CA-SL 1.6.0 is the only target; `when` is declared only in `assurance/contract.yaml`. Host Resolver owns Skill selection and continuation. T2 full Decode/Encode is an independent Agent-callable Codec Tool invoked by a selected Skill through the unified Runtime Action Boundary after Skill/Run binding; this Plugin never executes T2.
 
@@ -90,7 +90,7 @@ The module tests use a real test Host (spawns the built binary and speaks IPC v1
 - `tlsCertFile`/`tlsKeyFile` enable HTTP/2 over TLS. Without them the listener is plaintext h2c (prior knowledge), with no HTTP/1.1 fallback.
 - `host.initialize.payload.artifactStaging.inboundDirectory` / `outboundDirectory` are created and owned by the Host. The Plugin writes inbound files only and reads the exact outbound files named by the current dispatch.
 
-`--test-only-classifier-double` exists only so module tests can exercise Update mapping. It is compiled only into an explicit `-tags testonlyclassifier` test build; the production binary rejects the flag with exit 2. It is never the manifest argv and must never be used in a production report; production `UpdateSmContext` classification remains `BLOCKED_EXTERNAL_INPUT` until `ca-client-tools#44` publishes and pins the exact API.
+`--test-only-classifier-double` exists only so module tests can exercise the isolated test double. It is compiled only into an explicit `-tags testonlyclassifier` test build; the production binary rejects the flag with exit 2 and defaults to the shared `ClientToolsClassifier`. The test double is not evidence for production binding.
 
 ## Artifact slots
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -295,31 +294,51 @@ func TestAC00902CreateEndToEndByteFidelity(t *testing.T) {
 	host.shutdown()
 }
 
-func TestAC00902UpdateProductionClassifierBlocked(t *testing.T) {
+func TestAC00902UpdateProductionClassifierEndToEnd(t *testing.T) {
 	host := startTestHost(t)
 	contentType, body := testsupport.Multipart(testsupport.UpdateJSONModify(),
 		testsupport.BinaryPart{ContentID: "n1SmMsg", MediaType: testsupport.MediaNAS, Bytes: testsupport.N1Modify},
 		testsupport.BinaryPart{ContentID: "n2SmInfo", MediaType: testsupport.MediaNGAP, Bytes: testsupport.N2ModResponse},
 	)
 	outcome := host.doAsync(host.newRequest("POST", "/sm-contexts/ref-prod/modify", contentType, body, nil))
+	frame := host.expect("ingress.event", 15*time.Second)
+	ingress := decodeIngress(t, frame)
+	if ingress.EventType != "nsmf.update-sm-context" {
+		t.Fatalf("eventType = %q", ingress.EventType)
+	}
+	var payload struct {
+		OperationID   string          `json:"operationId"`
+		SmContextRef  string          `json:"smContextRef"`
+		Request       json.RawMessage `json:"request"`
+		Discriminator struct {
+			N1MessageType string `json:"n1MessageType"`
+		} `json:"discriminator"`
+	}
+	host.decode(ingress.Payload, &payload)
+	if payload.OperationID != "UpdateSmContext" || payload.SmContextRef != "ref-prod" || payload.Discriminator.N1MessageType != "0xC9" {
+		t.Fatalf("production classifier payload = %+v", payload)
+	}
+	if len(ingress.Artifacts) != 2 {
+		t.Fatalf("artifacts = %d, want 2", len(ingress.Artifacts))
+	}
+	if got := host.readStaged(t, ingress.Artifacts[0].StagingPath); !bytes.Equal(got, testsupport.N1Modify) {
+		t.Fatalf("staged N1 bytes differ")
+	}
+	if got := host.readStaged(t, ingress.Artifacts[1].StagingPath); !bytes.Equal(got, testsupport.N2ModResponse) {
+		t.Fatalf("staged N2 bytes differ")
+	}
+
+	host.ack(frame, "accepted")
+	responseBody := []byte(`{"status":"accepted"}`)
+	dispatchID := host.dispatch("del-prod-1", "obl-prod-1", ingress, 200, nil, responseBody, nil)
+	host.expectDelivered(dispatchID, "del-prod-1")
+
 	out := <-outcome
 	if out.err != nil {
-		t.Fatalf("outcome: %v", out.err)
+		t.Fatalf("HTTP outcome: %v stderr=%s", out.err, host.stderr.String())
 	}
-	if out.status != 503 {
-		t.Fatalf("status = %d body=%s", out.status, out.body)
-	}
-	bodyFields := outcomeJSON(t, out)
-	if bodyFields["code"] != "T0_CLASSIFIER_BLOCKED_EXTERNAL_INPUT" {
-		t.Fatalf("diagnostic = %v", bodyFields)
-	}
-	host.expectNone("ingress.event", 300*time.Millisecond)
-	entries, err := os.ReadDir(host.inbound)
-	if err != nil {
-		t.Fatalf("read inbound: %v", err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("blocked Update left staging residue: %v", entries)
+	if out.status != 200 || !bytes.Equal(out.body, responseBody) {
+		t.Fatalf("status/body = %d/%s", out.status, out.body)
 	}
 	host.shutdown()
 }
